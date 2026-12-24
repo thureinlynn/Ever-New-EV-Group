@@ -13,10 +13,13 @@ import {
 } from 'firebase/firestore';
 import {
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
   updateProfile,
   type User,
 } from 'firebase/auth';
@@ -627,6 +630,35 @@ export const cloudRepository = {
   async signOutUser(): Promise<void> {
     if (!firebaseAuth) return;
     await signOut(firebaseAuth);
+  },
+
+  async updateUserDisplayName(profile: UserProfile, nextName: string): Promise<UserProfile> {
+    const cleanName = nextName.trim();
+    if (!cleanName) throw new Error('Display name cannot be empty.');
+    const updated: UserProfile = {
+      ...profile,
+      displayName: cleanName,
+      updatedAt: new Date().toISOString(),
+    };
+    if (firebaseAuth?.currentUser && firebaseAuth.currentUser.uid === profile.uid) {
+      await updateProfile(firebaseAuth.currentUser, { displayName: cleanName });
+      await this.upsertUserProfile(updated);
+    }
+    return updated;
+  },
+
+  async changeUserPassword(currentPassword: string, newPassword: string): Promise<void> {
+    const user = firebaseAuth?.currentUser;
+    if (!user || !user.email) {
+      throw new Error('Please sign in again before changing your password.');
+    }
+    const isPasswordProvider = user.providerData.some((p) => p.providerId === 'password');
+    if (!isPasswordProvider) {
+      throw new Error('Password is managed by your Google account.');
+    }
+    const cred = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, cred);
+    await updatePassword(user, newPassword);
   },
 
   subscribeAuth(callback: (user: User | null) => void): () => void {

@@ -7,6 +7,9 @@ const USER_SESSION_KEY = 'evernew_ev_user_session_v1';
 const USERS_KEY = 'evernew_ev_users_v1';
 const ADMINS_KEY = 'evernew_ev_admins_v1';
 const LANG_STORAGE_KEY = 'evernew_ev_lang_v1';
+const THEME_STORAGE_KEY = 'evernew_ev_theme_v1';
+const COOKIE_CONSENT_KEY = 'evernew_ev_cookie_accepted_v1';
+const ONBOARDING_SEEN_KEY = 'evernew_ev_onboarding_seen_v1';
 
 // Demo password ONLY for offline/local preview mode (replace with strong Firebase Auth in production)
 export const DEMO_ADMIN_EMAIL = PRIMARY_OWNER_EMAIL;
@@ -209,5 +212,55 @@ export const appRepository = {
   saveLanguage(lang: 'my' | 'en'): void {
     if (!isBrowser()) return;
     window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+  },
+
+  loadTheme(): 'light' | 'dark' {
+    if (!isBrowser()) return 'light';
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+  },
+
+  saveTheme(theme: 'light' | 'dark'): void {
+    if (!isBrowser()) return;
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  },
+
+  hasAcceptedCookies(): boolean {
+    if (!isBrowser()) return true;
+    return window.localStorage.getItem(COOKIE_CONSENT_KEY) === '1';
+  },
+
+  acceptCookies(): void {
+    if (!isBrowser()) return;
+    window.localStorage.setItem(COOKIE_CONSENT_KEY, '1');
+  },
+
+  hasSeenOnboarding(): boolean {
+    if (!isBrowser()) return true;
+    return window.localStorage.getItem(ONBOARDING_SEEN_KEY) === '1';
+  },
+
+  markOnboardingSeen(): void {
+    if (!isBrowser()) return;
+    window.localStorage.setItem(ONBOARDING_SEEN_KEY, '1');
+  },
+
+  updateLocalUserPassword(
+    email: string,
+    currentPassword: string,
+    newPassword: string
+  ): { ok: boolean; error?: string } {
+    if (!isBrowser()) return { ok: false, error: 'Storage unavailable.' };
+    const cleanEmail = email.trim().toLowerCase();
+    const list = this.loadLocalUsers();
+    const idx = list.findIndex((u) => u.email.toLowerCase() === cleanEmail);
+    if (idx < 0) {
+      return { ok: false, error: 'Local demo account password cannot be changed.' };
+    }
+    if (list[idx].password && list[idx].password !== currentPassword) {
+      return { ok: false, error: 'Current password is incorrect.' };
+    }
+    list[idx] = { ...list[idx], password: newPassword, updatedAt: new Date().toISOString() };
+    window.localStorage.setItem(USERS_KEY, JSON.stringify(list));
+    return { ok: true };
   },
 };

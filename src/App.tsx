@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Armchair,
   CarFront,
   Download,
   Globe,
@@ -53,6 +52,10 @@ import {
   PWAInstallModal,
 } from './components/PWAInstallBanner';
 import { TicketModal } from './components/TicketModal';
+import { CarSeatIcon } from './components/CarSeatIcon';
+import { OnboardingModal } from './components/OnboardingModal';
+import { CookieConsentBanner } from './components/CookieConsentBanner';
+import { AuthRequiredModal } from './components/AuthRequiredModal';
 
 export default function App() {
   const [lang, setLang] = useState<Language>(() => appRepository.loadLanguage());
@@ -85,6 +88,25 @@ export default function App() {
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
+  // Theme, cookie consent, onboarding & auth-required booking gate
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => appRepository.loadTheme());
+  const [cookieAccepted, setCookieAccepted] = useState<boolean>(() =>
+    appRepository.hasAcceptedCookies()
+  );
+  const [onboardingOpen, setOnboardingOpen] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') return false;
+    }
+    return !appRepository.hasSeenOnboarding();
+  });
+  const [authRequiredState, setAuthRequiredState] = useState<{
+    open: boolean;
+    context?: string;
+  }>({ open: false });
+  const [profileAuthMode, setProfileAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [authPromptMessage, setAuthPromptMessage] = useState<string>('');
+
   const t = TRANSLATIONS[lang];
 
   const isAdminUser = useMemo(() => {
@@ -98,6 +120,16 @@ export default function App() {
     document.documentElement.lang = lang;
     appRepository.saveLanguage(lang);
   }, [lang]);
+
+  useEffect(() => {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    appRepository.saveTheme(theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', isDark ? '#0F172A' : '#059669');
+    }
+  }, [theme]);
 
   useEffect(() => {
     appRepository.saveDatabase(db);
@@ -210,6 +242,7 @@ export default function App() {
         const profile = await cloudRepository.signInWithEmail(cleanEmail, password);
         appRepository.saveUserSession(profile);
         setCurrentUser(profile);
+        setAuthPromptMessage('');
         return { ok: true };
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -227,6 +260,7 @@ export default function App() {
           };
           appRepository.saveUserSession(demoOwner);
           setCurrentUser(demoOwner);
+          setAuthPromptMessage('');
           return { ok: true };
         }
         return { ok: false, error: msg };
@@ -247,6 +281,7 @@ export default function App() {
       };
       appRepository.saveUserSession(demoOwner);
       setCurrentUser(demoOwner);
+      setAuthPromptMessage('');
       return { ok: true };
     }
 
@@ -266,6 +301,7 @@ export default function App() {
     const synced = { ...profile, role };
     appRepository.saveUserSession(synced);
     setCurrentUser(synced);
+    setAuthPromptMessage('');
     return { ok: true };
   };
 
@@ -285,6 +321,7 @@ export default function App() {
         );
         appRepository.saveUserSession(profile);
         setCurrentUser(profile);
+        setAuthPromptMessage('');
         return { ok: true };
       } catch (err) {
         return {
@@ -314,6 +351,7 @@ export default function App() {
     appRepository.saveLocalUser(profile, password);
     appRepository.saveUserSession(profile);
     setCurrentUser(profile);
+    setAuthPromptMessage('');
     return { ok: true };
   };
 
@@ -331,6 +369,7 @@ export default function App() {
       const profile = await cloudRepository.signInWithGoogle();
       appRepository.saveUserSession(profile);
       setCurrentUser(profile);
+      setAuthPromptMessage('');
       return { ok: true };
     } catch (err) {
       return {
@@ -349,6 +388,105 @@ export default function App() {
     setAdminOpen(false);
   };
 
+  const handleRequireAuth = (contextLabel?: string) => {
+    setAuthRequiredState({ open: true, context: contextLabel });
+  };
+
+  const handleGoToAuth = (mode: 'signin' | 'signup') => {
+    const context = authRequiredState.context;
+    setAuthRequiredState({ open: false });
+    setSelectedTripId(null);
+    setProfileAuthMode(mode);
+    setAuthPromptMessage(
+      lang === 'my'
+        ? context
+          ? `${context} မှာယူရန် အကောင့်ဖွင့်ပြီး သို့မဟုတ် ဝင်ရောက်ပါ။`
+          : 'ဘိုကင်မှာယူရန် အကောင့်ဖွင့်ပြီး သို့မဟုတ် ဝင်ရောက်ပါ။'
+        : context
+          ? `Sign in or create an account to book ${context}.`
+          : 'Sign in or create an account to complete your booking.'
+    );
+    setAdminOpen(false);
+    setActiveTab('profile');
+  };
+
+  const handleUpdateDisplayName = async (
+    nextName: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!currentUser) return { ok: false, error: 'Please sign in first.' };
+    const clean = nextName.trim();
+    if (!clean) {
+      return {
+        ok: false,
+        error: lang === 'my' ? 'အမည် ထည့်သွင်းပါ။' : 'Display name cannot be empty.',
+      };
+    }
+
+    if (cloudRepository.isEnabled() && currentUser.provider !== 'demo') {
+      try {
+        const updated = await cloudRepository.updateUserDisplayName(currentUser, clean);
+        appRepository.saveUserSession(updated);
+        setCurrentUser(updated);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Could not update display name.',
+        };
+      }
+    }
+
+    const updated: UserProfile = {
+      ...currentUser,
+      displayName: clean,
+      updatedAt: new Date().toISOString(),
+    };
+    const localList = appRepository.loadLocalUsers();
+    const existingLocal = localList.find(
+      (u) => u.email.toLowerCase() === currentUser.email.toLowerCase()
+    );
+    if (existingLocal) {
+      appRepository.saveLocalUser(updated, existingLocal.password);
+    }
+    appRepository.saveUserSession(updated);
+    setCurrentUser(updated);
+    return { ok: true };
+  };
+
+  const handleChangePassword = async (
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!currentUser) return { ok: false, error: 'Please sign in first.' };
+    if (newPassword.length < 6) {
+      return {
+        ok: false,
+        error:
+          lang === 'my'
+            ? 'စကားဝှက်အသစ်သည် အနည်းဆုံး ၆ လုံး ရှိရပါမည်။'
+            : 'New password must be at least 6 characters.',
+      };
+    }
+
+    if (cloudRepository.isEnabled() && currentUser.provider === 'password') {
+      try {
+        await cloudRepository.changeUserPassword(currentPassword, newPassword);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Could not update password.',
+        };
+      }
+    }
+
+    return appRepository.updateLocalUserPassword(
+      currentUser.email,
+      currentPassword,
+      newPassword
+    );
+  };
+
   // --- Booking handlers (transactional on Firestore Spark) ---
 
   const handleConfirmSeatBooking = (payload: {
@@ -361,6 +499,12 @@ export default function App() {
     paymentMethod: PaymentMethod;
     paymentNote: string;
   }): { ok: boolean; error?: string } => {
+    if (!currentUser) {
+      handleRequireAuth(
+        lang === 'my' ? 'ထိုင်ခုံလက်မှတ်' : `${payload.seatIds.length} seat(s)`
+      );
+      return { ok: false, error: 'Please sign in or create an account to book.' };
+    }
     const vehicle = db.vehicles.find((v) => v.id === payload.trip.vehicleId);
     if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
 
@@ -439,6 +583,10 @@ export default function App() {
     paymentMethod: PaymentMethod;
     paymentNote: string;
   }): { ok: boolean; error?: string } => {
+    if (!currentUser) {
+      handleRequireAuth(payload.vehicle.model);
+      return { ok: false, error: 'Please sign in or create an account to book.' };
+    }
     const availability = checkVehicleCharterAvailability(
       payload.vehicle.id,
       payload.date,
@@ -664,7 +812,7 @@ export default function App() {
   };
 
   const navItems: { id: AppTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'book', label: t.nav.book, icon: <Armchair className="h-5 w-5" /> },
+    { id: 'book', label: t.nav.book, icon: <CarSeatIcon className="h-5 w-5" /> },
     { id: 'charter', label: t.nav.charter, icon: <KeyRound className="h-5 w-5" /> },
     { id: 'fleet', label: t.nav.fleet, icon: <CarFront className="h-5 w-5" /> },
     { id: 'profile', label: t.nav.profile, icon: <UserRound className="h-5 w-5" /> },
@@ -675,19 +823,19 @@ export default function App() {
     : undefined;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F8FA] text-[#0F172A]">
+    <div className="min-h-screen flex flex-col bg-[#F7F8FA] text-[#0F172A] dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
       <OfflineBar isOnline={isOnline} t={t} />
 
-      {/* Clean Minimal White Header */}
-      <header className="sticky top-0 z-30 h-14 sm:h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+      {/* Clean Minimal Header */}
+      <header className="sticky top-0 z-30 h-14 sm:h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 transition-colors duration-200">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
           <button
             type="button"
             onClick={() => handleSelectNav('book')}
-            className="flex items-center gap-2.5 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded-xl"
+            className="flex items-center gap-2.5 shrink-0 cursor-pointer interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded-xl"
           >
             <BrandLogo size="sm" />
-            <span className="font-display text-base sm:text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap">
+            <span className="font-display text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
               Ever New EV
             </span>
           </button>
@@ -695,7 +843,7 @@ export default function App() {
           {/* Desktop Nav (NO Staff Admin tab — Profile replaces it!) */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-2xl text-sm font-bold"
+            className="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl text-sm font-bold"
           >
             {navItems.map((item) => {
               const active = !adminOpen && activeTab === item.id;
@@ -704,13 +852,16 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectNav(item.id)}
-                  className={`px-4 py-1.5 rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer interactive-press ${
                     active || (adminOpen && item.id === 'profile')
                       ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  {item.label}
+                  <span className="inline-flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">
+                    {item.icon}
+                  </span>
+                  <span>{item.label}</span>
                 </button>
               );
             })}
@@ -721,9 +872,9 @@ export default function App() {
               type="button"
               onClick={() => setLang((prev) => (prev === 'my' ? 'en' : 'my'))}
               aria-label="Toggle language between Myanmar and English"
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 text-xs font-bold text-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-2.5 text-xs font-bold text-slate-800 dark:text-slate-100 transition-colors interactive-press whitespace-nowrap cursor-pointer"
             >
-              <Globe className="h-3.5 w-3.5 text-emerald-600" />
+              <Globe className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>{lang === 'my' ? 'EN' : 'MM'}</span>
             </button>
 
@@ -731,7 +882,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleInstallAction}
-                className="min-h-[36px] hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 text-xs font-bold text-emerald-800 transition-colors whitespace-nowrap cursor-pointer"
+                className="min-h-[36px] hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/70 border border-emerald-200 dark:border-emerald-800/70 px-3 text-xs font-bold text-emerald-800 dark:text-emerald-300 transition-colors interactive-press whitespace-nowrap cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>{lang === 'my' ? 'Install' : 'Install App'}</span>
@@ -751,31 +902,33 @@ export default function App() {
         />
 
         {adminOpen && isAdminUser && currentUser ? (
-          <AdminDashboardView
-            currentUser={currentUser}
-            db={db}
-            admins={admins}
-            lang={lang}
-            t={t}
-            onBackToProfile={() => {
-              setAdminOpen(false);
-              setActiveTab('profile');
-            }}
-            onLogout={handleSignOut}
-            onUpdateBookingStatus={handleUpdateBookingStatus}
-            onAddVehicle={handleAddVehicle}
-            onUpdateVehicle={handleUpdateVehicle}
-            onDeleteVehicle={handleDeleteVehicle}
-            onPublishTrip={handlePublishTrip}
-            onDeleteTrip={handleDeleteTrip}
-            onAddAdmin={handleAddAdmin}
-            onDeleteAdmin={handleDeleteAdmin}
-            onSeedInitialData={handleSeedInitialData}
-            onReplaceDatabase={setDb}
-            onResetDemo={handleResetDemo}
-          />
+          <div key="admin-view" className="animate-view-in">
+            <AdminDashboardView
+              currentUser={currentUser}
+              db={db}
+              admins={admins}
+              lang={lang}
+              t={t}
+              onBackToProfile={() => {
+                setAdminOpen(false);
+                setActiveTab('profile');
+              }}
+              onLogout={handleSignOut}
+              onUpdateBookingStatus={handleUpdateBookingStatus}
+              onAddVehicle={handleAddVehicle}
+              onUpdateVehicle={handleUpdateVehicle}
+              onDeleteVehicle={handleDeleteVehicle}
+              onPublishTrip={handlePublishTrip}
+              onDeleteTrip={handleDeleteTrip}
+              onAddAdmin={handleAddAdmin}
+              onDeleteAdmin={handleDeleteAdmin}
+              onSeedInitialData={handleSeedInitialData}
+              onReplaceDatabase={setDb}
+              onResetDemo={handleResetDemo}
+            />
+          </div>
         ) : (
-          <>
+          <div key={activeTab} className="animate-view-in">
             {activeTab === 'book' && (
               <BookSeatView
                 route={seatRoute}
@@ -784,12 +937,14 @@ export default function App() {
                 vehicles={db.vehicles}
                 bookings={db.bookings}
                 selectedTripId={selectedTripId}
+                currentUser={currentUser}
                 lang={lang}
                 t={t}
                 onChangeRoute={setSeatRoute}
                 onChangeDate={setSeatDate}
                 onSelectTrip={setSelectedTripId}
                 onSwitchToCharter={() => setActiveTab('charter')}
+                onRequireAuth={handleRequireAuth}
                 onConfirmSeatBooking={handleConfirmSeatBooking}
               />
             )}
@@ -808,6 +963,7 @@ export default function App() {
                 onChangeRoute={setCharterRoute}
                 onChangeDate={setCharterDate}
                 onChangeTime={setCharterTime}
+                onRequireAuth={handleRequireAuth}
                 onConfirmCharterBooking={handleConfirmCharterBooking}
               />
             )}
@@ -829,33 +985,40 @@ export default function App() {
                 vehicles={db.vehicles}
                 lang={lang}
                 t={t}
+                theme={theme}
+                initialAuthMode={profileAuthMode}
+                authPromptMessage={authPromptMessage}
+                onToggleTheme={setTheme}
+                onOpenIntro={() => setOnboardingOpen(true)}
                 onEmailSignIn={handleEmailSignIn}
                 onEmailRegister={handleEmailRegister}
                 onGoogleSignIn={handleGoogleSignIn}
+                onUpdateDisplayName={handleUpdateDisplayName}
+                onChangePassword={handleChangePassword}
                 onSignOut={handleSignOut}
                 onOpenAdminConsole={() => setAdminOpen(true)}
               />
             )}
-          </>
+          </div>
         )}
       </main>
 
       {/* Clean Minimal Desktop Footer */}
-      <footer className="hidden md:block bg-white border-t border-slate-200/80 text-slate-500">
+      <footer className="hidden md:block bg-white dark:bg-slate-900 border-t border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 transition-colors duration-200">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between text-xs">
           <div className="flex items-center gap-2.5">
             <BrandLogo size="sm" className="h-7 w-7 rounded-lg" />
-            <span className="font-display font-bold text-slate-900">Ever New EV Group</span>
+            <span className="font-display font-bold text-slate-900 dark:text-white">Ever New EV Group</span>
             <span>· {t.brandTagline}</span>
           </div>
           <span>© 2026 Ever New EV Group, Myanmar</span>
         </div>
       </footer>
 
-      {/* Clean White Mobile Bottom Navigation Bar */}
+      {/* Clean Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe bg-white border-t border-slate-200/90 grid grid-cols-4 items-center"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800 grid grid-cols-4 items-center transition-colors duration-200"
       >
         {navItems.map((item) => {
           const active = activeTab === item.id || (adminOpen && item.id === 'profile');
@@ -865,14 +1028,16 @@ export default function App() {
               type="button"
               onClick={() => handleSelectNav(item.id)}
               aria-current={active ? 'page' : undefined}
-              className={`relative h-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-                active ? 'text-emerald-600' : 'text-slate-400'
+              className={`relative h-full flex flex-col items-center justify-center gap-0.5 transition-colors interactive-press cursor-pointer ${
+                active
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-400 dark:text-slate-500'
               }`}
             >
               {active && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 left-1/2 -translate-x-1/2 h-[3px] w-8 rounded-b-full bg-emerald-600"
+                  className="absolute top-0 left-1/2 -translate-x-1/2 h-[3px] w-8 rounded-b-full bg-emerald-600 dark:bg-emerald-400"
                 />
               )}
               {item.icon}
@@ -884,7 +1049,34 @@ export default function App() {
         })}
       </nav>
 
-      {/* Modals */}
+      {/* Modals & Notices */}
+      <CookieConsentBanner
+        visible={!cookieAccepted && !onboardingOpen}
+        lang={lang}
+        onAccept={() => {
+          appRepository.acceptCookies();
+          setCookieAccepted(true);
+        }}
+      />
+
+      <OnboardingModal
+        open={onboardingOpen}
+        lang={lang}
+        onFinish={() => {
+          appRepository.markOnboardingSeen();
+          setOnboardingOpen(false);
+        }}
+      />
+
+      <AuthRequiredModal
+        open={authRequiredState.open}
+        lang={lang}
+        contextLabel={authRequiredState.context}
+        onCreateAccount={() => handleGoToAuth('signup')}
+        onSignIn={() => handleGoToAuth('signin')}
+        onClose={() => setAuthRequiredState({ open: false })}
+      />
+
       <PWAInstallModal
         open={installModalOpen}
         isIOS={isIOS}

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Outfit", "Noto Sans Myanmar", "Manrope", system-ui, sans-serif;
@@ -23,6 +24,13 @@
     touch-action: pan-x pan-y;
     -webkit-text-size-adjust: 100%;
     overscroll-behavior-y: none;
+    transition: background-color 0.22s ease, color 0.22s ease;
+  }
+
+  html.dark,
+  html.dark body {
+    background-color: #020617;
+    color: #F1F5F9;
   }
 
   h1,
@@ -55,6 +63,7 @@
   }
 }
 
+/* Smooth compositor-only interactive animations */
 @keyframes sheetSlideUp {
   from {
     transform: translateY(100%);
@@ -68,11 +77,56 @@
 
 @keyframes panelFadeIn {
   from {
-    transform: translateY(8px) scale(0.985);
+    transform: translateY(10px) scale(0.985);
     opacity: 0;
   }
   to {
     transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes viewEnter {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes cardStaggerIn {
+  from {
+    transform: translateY(14px) scale(0.99);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes seatPop {
+  0% {
+    transform: scale(0.92);
+  }
+  55% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes cookieSlideUp {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
     opacity: 1;
   }
 }
@@ -86,16 +140,68 @@
   }
 }
 
+@keyframes spinOnce {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(180deg);
+  }
+}
+
 .animate-sheet-up {
-  animation: sheetSlideUp 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: sheetSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-panel-in {
-  animation: panelFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: panelFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-view-in {
+  animation: viewEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-card-in {
+  animation: cardStaggerIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-seat-pop {
+  animation: seatPop 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-cookie-in {
+  animation: cookieSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-backdrop-in {
-  animation: backdropFadeIn 0.16s ease-out forwards;
+  animation: backdropFadeIn 0.18s ease-out forwards;
+}
+
+.animate-swap-spin {
+  animation: spinOnce 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.interactive-card {
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.interactive-card:hover {
+  transform: translateY(-2px);
+}
+
+.interactive-press {
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.interactive-press:active {
+  transform: scale(0.96);
 }
 
 .pb-safe {
@@ -109,8 +215,17 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-sheet-up,
   .animate-panel-in,
-  .animate-backdrop-in {
+  .animate-view-in,
+  .animate-card-in,
+  .animate-seat-pop,
+  .animate-cookie-in,
+  .animate-backdrop-in,
+  .animate-swap-spin {
     animation: none;
+  }
+  .interactive-card:hover,
+  .interactive-press:active {
+    transform: none;
   }
 }
 

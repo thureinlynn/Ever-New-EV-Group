@@ -31,21 +31,21 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
     >
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 overflow-hidden animate-panel-in">
+      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden animate-panel-in">
         <div className="flex items-start gap-3">
           {destructive && (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400">
               <AlertTriangle className="h-5 w-5" />
             </div>
           )}
           <div className="min-w-0">
             <h3
               id="confirm-modal-title"
-              className="font-display text-base font-bold text-slate-900"
+              className="font-display text-base font-bold text-slate-900 dark:text-white"
             >
               {title}
             </h3>
-            <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
               {message}
             </p>
           </div>
@@ -54,7 +54,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[42px] rounded-xl px-4 py-2 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[42px] rounded-xl px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 interactive-press cursor-pointer whitespace-nowrap"
           >
             {cancelLabel}
           </button>

@@ -157,13 +157,13 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-base font-bold text-slate-900">
+        <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
           {t.admin.tabFleet} ({vehicles.length})
         </h2>
         <button
           type="button"
           onClick={openAdd}
-          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs sm:text-sm font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
+          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs sm:text-sm font-bold text-white transition-colors cursor-pointer whitespace-nowrap interactive-press"
         >
           <Plus className="h-4 w-4" />
           {t.admin.addVehicleBtn}
@@ -174,9 +174,9 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
         {vehicles.map((vehicle) => (
           <div
             key={vehicle.id}
-            className="rounded-2xl bg-white border border-slate-200/80 overflow-hidden flex flex-col sm:flex-row hover:border-slate-300 transition-colors"
+            className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden flex flex-col sm:flex-row hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
           >
-            <div className="sm:w-44 h-36 sm:h-auto bg-white border-b sm:border-b-0 sm:border-r border-slate-100 shrink-0">
+            <div className="sm:w-44 h-36 sm:h-auto bg-white dark:bg-slate-800 border-b sm:border-b-0 sm:border-r border-slate-100 dark:border-slate-800 shrink-0">
               <VehicleCardImage
                 src={vehicle.photoUrl || vehicle.photoDataUrl || ''}
                 alt={vehicle.model}
@@ -188,30 +188,30 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-xs text-slate-500 font-medium truncate">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">
                       {vehicle.name} · {vehicle.plateNumber}
                     </p>
-                    <h3 className="font-display text-sm font-bold text-slate-900 truncate">
+                    <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white truncate">
                       {vehicle.model}
                     </h3>
                   </div>
-                  <span className="text-[11px] font-bold rounded-md bg-emerald-50 text-emerald-700 px-2 py-0.5 shrink-0">
+                  <span className="text-[11px] font-bold rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 shrink-0">
                     {vehicle.layout}
                   </span>
                 </div>
-                <p className="mt-1.5 text-xs text-slate-600 tabular-nums">
+                <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                   {vehicle.batteryRangeKm} km · {formatMmk(vehicle.charterPriceMmk)}
                 </p>
-                <p className="mt-0.5 text-xs text-slate-500 truncate">
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
                   {vehicle.driverName || '—'} · {vehicle.driverPhone || '—'}
                 </p>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => openEdit(vehicle)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-800 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer interactive-press"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                   {t.common.edit}
@@ -219,7 +219,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onRequestDeleteVehicle(vehicle)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-red-50 hover:bg-red-100 px-2.5 py-1.5 text-xs font-bold text-red-700 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-900/50 px-2.5 py-1.5 text-xs font-bold text-red-700 dark:text-red-300 cursor-pointer interactive-press"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   {t.common.delete}
@@ -233,20 +233,20 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
       {/* Add/Edit Vehicle Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 dark:bg-slate-950/70 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-sheet-up sm:animate-panel-in pb-safe">
-            <div className="bg-white border-b border-slate-200 px-5 py-4 flex items-center justify-between shrink-0">
-              <h3 className="font-display text-base font-extrabold text-slate-900">
+          <div className="w-full max-w-lg max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden animate-sheet-up sm:animate-panel-in pb-safe">
+            <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-5 py-4 flex items-center justify-between shrink-0">
+              <h3 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
                 {editingId ? t.common.edit : t.admin.addVehicleBtn}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
                 aria-label={t.common.close}
-                className="h-9 w-9 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+                className="h-9 w-9 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -257,9 +257,9 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
               className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5"
             >
               {/* Spark-plan Car Photo: Paste URL OR Client-Side Compressed Upload */}
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-900">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
                     {lang === 'my' ? 'ကားဓာတ်ပုံ (URL သို့မဟုတ် ဖိုင်ချုံ့တင်)' : 'Car Photo (URL or Compressed Upload)'}
                   </span>
                   <button
@@ -271,7 +271,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                         photoDataUrl: undefined,
                       }))
                     }
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                   >
                     <RotateCcw className="h-3 w-3" />
                     {lang === 'my' ? 'မူလပုံ' : 'Default EV'}
@@ -285,10 +285,10 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                   }}
                   onDragLeave={() => setIsDragging(false)}
                   onDrop={handleDrop}
-                  className={`relative block rounded-xl border-2 border-dashed bg-white overflow-hidden cursor-pointer transition-colors ${
+                  className={`relative block rounded-xl border-2 border-dashed bg-white dark:bg-slate-900 overflow-hidden cursor-pointer transition-colors ${
                     isDragging
-                      ? 'border-emerald-500 bg-emerald-50'
-                      : 'border-slate-300 hover:border-emerald-500'
+                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40'
+                      : 'border-slate-300 dark:border-slate-600 hover:border-emerald-500'
                   }`}
                 >
                   <div className="aspect-[16/9] w-full">
@@ -341,11 +341,11 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                       ? 'https://... ကားဓာတ်ပုံ URL ထည့်ပါ (Optional)'
                       : 'Or paste HTTPS image URL (recommended)'
                   }
-                  className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                  className="w-full min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 text-xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
                 />
 
                 {dataUrlSizeKb && (
-                  <p className="text-[11px] font-semibold text-emerald-700">
+                  <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                     {lang === 'my'
                       ? `Firestore Spark အတွက် ချုံ့ပြီးသားပုံ: ${dataUrlSizeKb}`
                       : `Compressed photo ready for Firestore: ${dataUrlSizeKb} (limit 250 KB)`}
@@ -355,7 +355,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="veh-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="veh-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     {lang === 'my' ? 'ကားအမည်' : 'Fleet Name'} *
                   </label>
                   <input
@@ -364,11 +364,11 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     value={draft.name}
                     onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
                     placeholder="Ever New 05"
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
                   />
                 </div>
                 <div>
-                  <label htmlFor="veh-plate" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="veh-plate" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     {t.common.plate} *
                   </label>
                   <input
@@ -377,13 +377,13 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     value={draft.plateNumber}
                     onChange={(e) => setDraft((d) => ({ ...d, plateNumber: e.target.value }))}
                     placeholder="6W-7741 (YGN)"
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="veh-model" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="veh-model" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   {lang === 'my' ? 'မော်ဒယ်' : 'EV Model'} *
                 </label>
                 <input
@@ -392,13 +392,13 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                   value={draft.model}
                   onChange={(e) => setDraft((d) => ({ ...d, model: e.target.value }))}
                   placeholder="Toyota bZ3X EV SUV"
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label htmlFor="veh-layout" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="veh-layout" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     {t.common.layout}
                   </label>
                   <select
@@ -407,14 +407,14 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     onChange={(e) =>
                       setDraft((d) => ({ ...d, layout: e.target.value as SeatLayoutType }))
                     }
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
                   >
                     <option value="5-seater">5-seater</option>
                     <option value="7-seater">7-seater</option>
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="veh-range" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="veh-range" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Range (km)
                   </label>
                   <input
@@ -426,11 +426,11 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     onChange={(e) =>
                       setDraft((d) => ({ ...d, batteryRangeKm: Number(e.target.value) }))
                     }
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 tabular-nums focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
                   />
                 </div>
                 <div>
-                  <label htmlFor="veh-charter" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="veh-charter" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Charter (MMK)
                   </label>
                   <input
@@ -442,14 +442,14 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     onChange={(e) =>
                       setDraft((d) => ({ ...d, charterPriceMmk: Number(e.target.value) }))
                     }
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 tabular-nums focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="veh-driver" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="veh-driver" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     {t.common.driver}
                   </label>
                   <input
@@ -458,11 +458,11 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     value={draft.driverName}
                     onChange={(e) => setDraft((d) => ({ ...d, driverName: e.target.value }))}
                     placeholder="Ko Tun Tun"
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
                   />
                 </div>
                 <div>
-                  <label htmlFor="veh-driver-phone" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="veh-driver-phone" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     {t.bookSeat.passengerPhone}
                   </label>
                   <input
@@ -471,13 +471,13 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     value={draft.driverPhone}
                     onChange={(e) => setDraft((d) => ({ ...d, driverPhone: e.target.value }))}
                     placeholder="09-xxxxxxxxx"
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 tabular-nums focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="veh-battery-note" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="veh-battery-note" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   {lang === 'my' ? 'ဘက်ထရီမှတ်ချက်' : 'Battery Note'}
                 </label>
                 <input
@@ -485,12 +485,12 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                   type="text"
                   value={draft.batteryNote}
                   onChange={(e) => setDraft((d) => ({ ...d, batteryNote: e.target.value }))}
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
                 />
               </div>
 
               <div>
-                <label htmlFor="veh-features" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="veh-features" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   {lang === 'my' ? 'ဝန်ဆောင်မှုများ (ကော်မာခြား)' : 'Features (comma-separated)'}
                 </label>
                 <input
@@ -498,12 +498,12 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                   type="text"
                   value={featuresText}
                   onChange={(e) => setFeaturesText(e.target.value)}
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
                 />
               </div>
 
               {formError && (
-                <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                <p className="text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/70 rounded-xl px-3 py-2">
                   {formError}
                 </p>
               )}
@@ -511,7 +511,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
               <button
                 type="submit"
                 disabled={compressing}
-                className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold cursor-pointer transition-colors"
+                className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold cursor-pointer transition-colors interactive-press"
               >
                 {t.common.save}
               </button>
