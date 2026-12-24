@@ -26,7 +26,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0F17]/65 backdrop-blur-xs p-4 animate-backdrop-in"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-backdrop-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
@@ -34,14 +34,14 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 overflow-hidden animate-panel-in">
         <div className="flex items-start gap-3">
           {destructive && (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-[#CD0006]">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
               <AlertTriangle className="h-5 w-5" />
             </div>
           )}
           <div className="min-w-0">
             <h3
               id="confirm-modal-title"
-              className="font-display text-base font-extrabold text-[#0B0F17]"
+              className="font-display text-base font-bold text-slate-900"
             >
               {title}
             </h3>
@@ -61,10 +61,10 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           <button
             type="button"
             onClick={onConfirm}
-            className={`min-h-[42px] rounded-xl px-4 py-2 text-sm font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`min-h-[42px] rounded-xl px-4 py-2 text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
               destructive
-                ? 'bg-[#CD0006] hover:bg-[#a80005] text-white'
-                : 'bg-[#FFD302] hover:bg-[#F2C600] text-[#0B0F17]'
+                ? 'bg-red-600 hover:bg-red-700 text-white'
+                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
             }`}
           >
             {confirmLabel}

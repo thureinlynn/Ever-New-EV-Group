@@ -165,3 +165,14 @@ test('daily analytics computes revenue, seats sold, charters, and occupancy', ()
   assert.equal(stats.occupancyRate, 25);
   assert.equal(stats.estimatedRevenueMmk, 38000 + 195000);
 });
+
+test('trip.bookedSeatIds blocks already-claimed seats even when bookings list is empty', () => {
+  const tripWithCloudClaim: Trip = { ...sampleTrip, bookedSeatIds: ['F1', 'R1'] };
+  assert.equal(canBookSeats(tripWithCloudClaim, ['F1'], [], '5-seater').ok, false);
+  assert.equal(canBookSeats(tripWithCloudClaim, ['R3'], [], '5-seater').ok, true);
+  const counts = getTripSeatCounts(tripWithCloudClaim, '5-seater', []);
+  assert.equal(counts.booked, 2);
+  assert.equal(counts.locked, 1);
+  assert.equal(counts.available, 1);
+});
+

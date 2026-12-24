@@ -1,6 +1,6 @@
 export type Language = 'my' | 'en';
 
-export type AppTab = 'book' | 'charter' | 'fleet' | 'admin';
+export type AppTab = 'book' | 'charter' | 'fleet' | 'profile';
 
 export type RouteId = 'tgo-ygn' | 'ygn-tgo';
 
@@ -21,6 +21,8 @@ export type BookingStatus =
 
 export type PaymentMethod = 'KBZPay' | 'WavePay' | 'AYA Pay' | 'Cash';
 
+export type UserRole = 'user' | 'admin' | 'owner';
+
 export interface SeatDefinition {
   id: string;
   code: string;
@@ -29,6 +31,15 @@ export interface SeatDefinition {
   tier: SeatTier;
   labelEn: string;
   labelMy: string;
+}
+
+export interface CarConflictSlot {
+  bookingId: string;
+  type: 'charter' | 'trip';
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  route: RouteId;
+  label: string;
 }
 
 export interface Vehicle {
@@ -41,11 +52,13 @@ export interface Vehicle {
   batteryNote: string;
   charterPriceMmk: number;
   photoUrl: string;
+  photoDataUrl?: string;
   color: string;
   features: string[];
   driverName: string;
   driverPhone: string;
   active: boolean;
+  activeSlots?: CarConflictSlot[];
 }
 
 export interface SeatPricing {
@@ -63,6 +76,8 @@ export interface Trip {
   etaDurationMinutes: number;
   pricing: SeatPricing;
   lockedSeatIds: string[];
+  bookedSeatIds?: string[];
+  status?: 'active' | 'cancelled';
   notes?: string;
 }
 
@@ -84,6 +99,8 @@ export interface Booking {
   paymentNote?: string;
   totalFareMmk: number;
   status: BookingStatus;
+  userId?: string;
+  userEmail?: string;
   createdAt: string;
 }
 
@@ -119,8 +136,29 @@ export interface AppDatabase {
   updatedAt: string;
 }
 
+export interface UserProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoUrl: string;
+  role: UserRole;
+  provider: 'password' | 'google' | 'demo';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminAccount {
+  email: string;
+  displayName: string;
+  role: 'owner' | 'admin';
+  active: boolean;
+  addedBy: string;
+  createdAt: string;
+}
+
 export interface AdminSession {
   email: string;
   displayName: string;
+  role: 'owner' | 'admin';
   loggedInAt: string;
 }

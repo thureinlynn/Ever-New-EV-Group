@@ -168,8 +168,12 @@ export function getRouteEndpoints(route: RouteId, lang: Language): {from: string
   };
 }
 
-export function getBookedSeatIdsForTrip(tripId: string, bookings: Booking[]): string[] {
-  const booked = new Set<string>();
+export function getBookedSeatIdsForTrip(
+  tripId: string,
+  bookings: Booking[],
+  tripBookedSeatIds?: string[]
+): string[] {
+  const booked = new Set<string>(tripBookedSeatIds ?? []);
   for (const booking of bookings) {
     if (
       booking.type === 'seat' &&
@@ -191,7 +195,7 @@ export function getSeatState(
   selectedSeatIds: string[]
 ): SeatVisualState {
   if (selectedSeatIds.includes(seatId)) return 'selected';
-  const bookedIds = getBookedSeatIdsForTrip(trip.id, bookings);
+  const bookedIds = getBookedSeatIdsForTrip(trip.id, bookings, trip.bookedSeatIds);
   if (bookedIds.includes(seatId)) return 'booked';
   if (trip.lockedSeatIds.includes(seatId)) return 'locked';
   return 'available';
@@ -225,7 +229,7 @@ export function getTripSeatCounts(
   bookings: Booking[]
 ): {total: number; booked: number; locked: number; available: number} {
   const defs = getSeatLayout(layout);
-  const bookedSet = new Set(getBookedSeatIdsForTrip(trip.id, bookings));
+  const bookedSet = new Set(getBookedSeatIdsForTrip(trip.id, bookings, trip.bookedSeatIds));
   const lockedSet = new Set(trip.lockedSeatIds);
   let booked = 0;
   let locked = 0;
@@ -252,7 +256,7 @@ export function canBookSeats(
   }
   const defs = getSeatLayout(layout);
   const validIds = new Set(defs.map((d) => d.id));
-  const bookedIds = new Set(getBookedSeatIdsForTrip(trip.id, bookings));
+  const bookedIds = new Set(getBookedSeatIdsForTrip(trip.id, bookings, trip.bookedSeatIds));
   const lockedIds = new Set(trip.lockedSeatIds);
 
   for (const id of requestedSeatIds) {

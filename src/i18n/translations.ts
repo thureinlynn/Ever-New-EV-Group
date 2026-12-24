@@ -6,7 +6,7 @@ export interface TranslationStrings {
     book: string;
     charter: string;
     fleet: string;
-    admin: string;
+    profile: string;
   };
   corridor: {
     title: string;
@@ -134,6 +134,7 @@ export interface TranslationStrings {
     tabBookings: string;
     tabTrips: string;
     tabFleet: string;
+    tabAdmins: string;
     tabData: string;
     statSeatsSold: string;
     statCharters: string;
@@ -162,9 +163,9 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     brandTagline: 'တောင်ငူ ⇄ ရန်ကုန် EV အမြန်ယာဉ်',
     nav: {
       book: 'ထိုင်ခုံမှာ',
-      charter: 'ကားအပြည့်ငှား',
+      charter: 'ကားငှား',
       fleet: 'EV ကားများ',
-      admin: 'ရုံးပိုင်းစီမံ',
+      profile: 'အကောင့်',
     },
     corridor: {
       title: 'တောင်ငူ ⇄ ရန်ကုန် အမြန်လမ်း',
@@ -292,6 +293,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       tabBookings: 'ဘိုကင်စာရင်း',
       tabTrips: 'ခရီးစဉ်ထုတ်ပြန်',
       tabFleet: 'EV ကားစာရင်း',
+      tabAdmins: 'Admin အကောင့်များ',
       tabData: 'Backup နှင့် ဒေတာ',
       statSeatsSold: 'ယနေ့ ရောင်းရခုံ',
       statCharters: 'ယနေ့ စင်းလုံးငှား',
@@ -318,9 +320,9 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     brandTagline: 'Taungoo ⇄ Yangon EV Express',
     nav: {
       book: 'Book Seat',
-      charter: 'Charter Car',
+      charter: 'Charter',
       fleet: 'EV Fleet',
-      admin: 'Staff Admin',
+      profile: 'Profile',
     },
     corridor: {
       title: 'Taungoo ⇄ Yangon Expressway',
@@ -448,6 +450,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       tabBookings: 'Bookings & Dispatch',
       tabTrips: 'Trip Scheduler',
       tabFleet: 'Fleet Management',
+      tabAdmins: 'Admins',
       tabData: 'Backup & Data',
       statSeatsSold: "Today's Seats Sold",
       statCharters: "Today's Charters",

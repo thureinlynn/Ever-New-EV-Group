@@ -1,22 +1,29 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Cloud,
   Database,
   Download,
   HardDrive,
+  Loader2,
   LogOut,
+  Plus,
   RotateCcw,
   Search,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type {
-  AdminSession,
+  AdminAccount,
   AppDatabase,
   Booking,
   BookingStatus,
   BookingType,
   Language,
   Trip,
+  UserProfile,
   Vehicle,
 } from '../types';
 import type { TranslationStrings } from '../i18n/translations';
@@ -32,9 +39,10 @@ import { AdminFleetPanel } from './AdminFleetPanel';
 import { AdminTripsPanel } from './AdminTripsPanel';
 import { ConfirmModal } from './ConfirmModal';
 import { appRepository } from '../services/repository';
+import { PRIMARY_OWNER_EMAIL } from '../services/cloudRepository';
 import { isFirebaseConfigured } from '../services/firebase';
 
-type AdminSubTab = 'bookings' | 'trips' | 'fleet' | 'data';
+type AdminSubTab = 'bookings' | 'trips' | 'fleet' | 'admins' | 'data';
 
 const BOOKING_STATUSES: BookingStatus[] = [
   'Pending',
@@ -45,34 +53,41 @@ const BOOKING_STATUSES: BookingStatus[] = [
 ];
 
 const STATUS_STYLES: Record<BookingStatus, string> = {
-  Pending: 'bg-[#FFFBEB] text-[#92400E] border-[#FFD302]',
-  Confirmed: 'bg-[#0B0F17] text-[#FFD302] border-[#0B0F17]',
-  'Picked Up': 'bg-sky-50 text-sky-900 border-sky-200',
+  Pending: 'bg-amber-50 text-amber-800 border-amber-200',
+  Confirmed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'Picked Up': 'bg-sky-50 text-sky-700 border-sky-200',
   Completed: 'bg-slate-100 text-slate-700 border-slate-200',
-  Cancelled: 'bg-red-50 text-[#CD0006] border-red-200',
+  Cancelled: 'bg-red-50 text-red-700 border-red-200',
 };
 
 interface AdminDashboardViewProps {
-  session: AdminSession;
+  currentUser: UserProfile;
   db: AppDatabase;
+  admins: AdminAccount[];
   lang: Language;
   t: TranslationStrings;
+  onBackToProfile: () => void;
   onLogout: () => void;
-  onUpdateBookingStatus: (bookingId: string, status: BookingStatus) => void;
+  onUpdateBookingStatus: (booking: Booking, status: BookingStatus) => void;
   onAddVehicle: (vehicle: Vehicle) => void;
   onUpdateVehicle: (vehicle: Vehicle) => void;
   onDeleteVehicle: (vehicleId: string) => void;
   onPublishTrip: (trip: Trip) => void;
   onDeleteTrip: (tripId: string) => void;
+  onAddAdmin: (admin: AdminAccount) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteAdmin: (email: string) => Promise<{ ok: boolean; error?: string }>;
+  onSeedInitialData: () => Promise<{ ok: boolean; error?: string }>;
   onReplaceDatabase: (next: AppDatabase) => void;
   onResetDemo: () => void;
 }
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
-  session,
+  currentUser,
   db,
+  admins,
   lang,
   t,
+  onBackToProfile,
   onLogout,
   onUpdateBookingStatus,
   onAddVehicle,
@@ -80,6 +95,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onDeleteVehicle,
   onPublishTrip,
   onDeleteTrip,
+  onAddAdmin,
+  onDeleteAdmin,
+  onSeedInitialData,
   onReplaceDatabase,
   onResetDemo,
 }) => {
@@ -90,9 +108,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [resetOpen, setResetOpen] = useState(false);
   const [vehicleToDelete, setVehicleToDelete] = useState<Vehicle | null>(null);
   const [dataMessage, setDataMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [seeding, setSeeding] = useState(false);
 
+  // Admin account form state
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminRole, setNewAdminRole] = useState<'admin' | 'owner'>('admin');
+  const [adminMsg, setAdminMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const today = toLocalDateString(new Date());
+  const isDbEmpty = db.vehicles.length === 0 && db.trips.length === 0;
 
   const vehicleMap = useMemo(() => {
     const map = new Map<string, Vehicle>();
@@ -123,6 +149,64 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [db.bookings, searchQuery, typeFilter, statusFilter, vehicleMap]);
+
+  const handleSeedClick = async () => {
+    setSeeding(true);
+    setDataMessage(null);
+    try {
+      const res = await onSeedInitialData();
+      setDataMessage(
+        res.ok
+          ? {
+              kind: 'ok',
+              text:
+                lang === 'my'
+                  ? 'မူလ EV ကားနှင့် ခရီးစဉ်များကို အောင်မြင်စွာ ထည့်သွင်းပြီးပါပြီ။'
+                  : 'Initial EV cars, trips, and owner admin seeded successfully.',
+            }
+          : { kind: 'err', text: res.error ?? 'Seed failed.' }
+      );
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleAddAdminSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminMsg(null);
+    const cleanEmail = newAdminEmail.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setAdminMsg({
+        kind: 'err',
+        text: lang === 'my' ? 'မှန်ကန်သော အီးမေးလ် ထည့်ပါ။' : 'Please enter a valid email address.',
+      });
+      return;
+    }
+
+    const res = await onAddAdmin({
+      email: cleanEmail,
+      displayName: newAdminName.trim() || cleanEmail.split('@')[0],
+      role: newAdminRole,
+      active: true,
+      addedBy: currentUser.email,
+      createdAt: new Date().toISOString(),
+    });
+
+    if (res.ok) {
+      setNewAdminEmail('');
+      setNewAdminName('');
+      setNewAdminRole('admin');
+      setAdminMsg({
+        kind: 'ok',
+        text:
+          lang === 'my'
+            ? `${cleanEmail} ကို Admin အဖြစ် ထည့်သွင်းပြီးပါပြီ။`
+            : `${cleanEmail} added as ${newAdminRole}.`,
+      });
+    } else {
+      setAdminMsg({ kind: 'err', text: res.error ?? 'Could not add admin.' });
+    }
+  };
 
   const handleExport = () => {
     const json = appRepository.exportJson(db);
@@ -165,52 +249,82 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="rounded-3xl bg-[#0B0F17] text-white overflow-hidden shadow-md">
-        <div className="h-1.5 w-full ev-livery-stripe" />
-        <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                {t.admin.dashboardTitle}
-              </h1>
-              <span className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-[#FFD302]">
-                {isFirebaseConfigured ? (
-                  <>
-                    <Cloud className="h-3 w-3" />
-                    Firebase Cloud
-                  </>
-                ) : (
-                  <>
-                    <HardDrive className="h-3 w-3" />
-                    Local Demo
-                  </>
-                )}
-              </span>
-            </div>
-            <p className="text-xs text-slate-300 mt-1">
-              {session.displayName} · {session.email}
+    <div className="space-y-5">
+      {/* Clean Header Bar with Back to Profile */}
+      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <button
+            type="button"
+            onClick={onBackToProfile}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:text-emerald-800 cursor-pointer mb-1"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            {lang === 'my' ? 'အကောင့်စာမျက်နှာသို့ ပြန်သွားမည်' : 'Back to Profile'}
+          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900">
+              {t.admin.dashboardTitle}
+            </h1>
+            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+              {isFirebaseConfigured ? (
+                <>
+                  <Cloud className="h-3 w-3" />
+                  Spark Firestore
+                </>
+              ) : (
+                <>
+                  <HardDrive className="h-3 w-3" />
+                  Local Demo
+                </>
+              )}
+            </span>
+          </div>
+          <p className="text-xs text-slate-500">
+            {currentUser.displayName} · {currentUser.email}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onLogout}
+          className="self-start sm:self-center min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 px-3.5 py-2 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
+        >
+          <LogOut className="h-4 w-4" />
+          {t.admin.logoutBtn}
+        </button>
+      </div>
+
+      {/* Seed Initial Data Callout (Shown ONLY when DB is empty!) */}
+      {isDbEmpty && (
+        <div className="rounded-3xl bg-emerald-50 border border-emerald-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="font-display text-base font-bold text-emerald-950 flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-emerald-600" />
+              {lang === 'my' ? 'Database အချက်အလက် မရှိသေးပါ' : 'Your database is empty'}
+            </h2>
+            <p className="text-xs text-emerald-800 max-w-xl">
+              {lang === 'my'
+                ? 'စတင်အသုံးပြုနိုင်ရန် နမူနာ EV ကားများ၊ ခရီးစဉ်များနှင့် evernewev.app@gmail.com owner အကောင့်ကို တစ်ချက်နှိပ်ပြီး ထည့်သွင်းပါ။'
+                : 'Seed initial EV cars, sample trips, and the evernewev.app@gmail.com owner admin doc in one click.'}
             </p>
           </div>
           <button
             type="button"
-            onClick={onLogout}
-            className="self-start sm:self-auto min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-3.5 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+            disabled={seeding}
+            onClick={handleSeedClick}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-5 py-2 text-sm font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
           >
-            <LogOut className="h-4 w-4 text-[#FFD302]" />
-            {t.admin.logoutBtn}
+            {seeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {lang === 'my' ? 'Seed Initial Data' : 'Seed Initial Data'}
           </button>
         </div>
-      </div>
+      )}
 
       {/* Analytics Strip (Today) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-2xl bg-white border border-slate-200/90 p-4">
-          <p className="text-xs font-semibold text-slate-500">
-            {t.admin.statSeatsSold}
-          </p>
-          <p className="mt-1.5 font-display text-2xl font-extrabold text-[#0B0F17] tabular-nums">
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <p className="text-xs font-semibold text-slate-500">{t.admin.statSeatsSold}</p>
+          <p className="mt-1 font-display text-2xl font-extrabold text-slate-900 tabular-nums">
             {analytics.seatsSold}
             <span className="text-sm font-medium text-slate-400">
               {' '}
@@ -218,42 +332,34 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </span>
           </p>
         </div>
-
-        <div className="rounded-2xl bg-white border border-slate-200/90 p-4">
-          <p className="text-xs font-semibold text-slate-500">
-            {t.admin.statCharters}
-          </p>
-          <p className="mt-1.5 font-display text-2xl font-extrabold text-[#0B0F17] tabular-nums">
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <p className="text-xs font-semibold text-slate-500">{t.admin.statCharters}</p>
+          <p className="mt-1 font-display text-2xl font-extrabold text-slate-900 tabular-nums">
             {analytics.chartersCount}
           </p>
         </div>
-
-        <div className="rounded-2xl bg-white border border-slate-200/90 p-4">
-          <p className="text-xs font-semibold text-slate-500">
-            {t.admin.statOccupancy}
-          </p>
-          <p className="mt-1.5 font-display text-2xl font-extrabold text-[#CD0006] tabular-nums">
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <p className="text-xs font-semibold text-slate-500">{t.admin.statOccupancy}</p>
+          <p className="mt-1 font-display text-2xl font-extrabold text-emerald-700 tabular-nums">
             {analytics.occupancyRate}%
           </p>
         </div>
-
-        <div className="rounded-2xl bg-[#FFFBEB] border border-[#FFD302]/70 p-4">
-          <p className="text-xs font-semibold text-slate-700">
-            {t.admin.statRevenue}
-          </p>
-          <p className="mt-1.5 font-mono text-sm sm:text-lg lg:text-xl font-extrabold text-[#0B0F17] tabular-nums whitespace-nowrap">
+        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4">
+          <p className="text-xs font-semibold text-emerald-800">{t.admin.statRevenue}</p>
+          <p className="mt-1 font-mono text-sm sm:text-lg font-extrabold text-emerald-950 tabular-nums whitespace-nowrap">
             {formatMmk(analytics.estimatedRevenueMmk)}
           </p>
         </div>
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="flex items-center gap-1.5 p-1.5 bg-slate-200/75 rounded-2xl overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-2xl overflow-x-auto no-scrollbar">
         {(
           [
             ['bookings', t.admin.tabBookings],
             ['trips', t.admin.tabTrips],
             ['fleet', t.admin.tabFleet],
+            ['admins', t.admin.tabAdmins],
             ['data', t.admin.tabData],
           ] as [AdminSubTab, string][]
         ).map(([key, label]) => (
@@ -263,8 +369,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             onClick={() => setSubTab(key)}
             className={`min-h-[40px] px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               subTab === key
-                ? 'bg-[#0B0F17] text-[#FFD302] shadow-xs'
-                : 'text-slate-600 hover:text-[#0B0F17]'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             {label}
@@ -283,27 +389,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.common.search}
-                className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm focus:border-[#0B0F17] focus:outline-none focus:ring-2 focus:ring-[#FFD302]/60"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
               />
             </div>
-
             <div className="flex items-center gap-2">
               <select
                 aria-label="Filter booking type"
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value as 'all' | BookingType)}
-                className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#0B0F17]"
+                className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-900"
               >
                 <option value="all">{t.common.all}</option>
                 <option value="seat">{t.admin.filterSeat}</option>
                 <option value="charter">{t.admin.filterCharter}</option>
               </select>
-
               <select
                 aria-label="Filter booking status"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as 'all' | BookingStatus)}
-                className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#0B0F17]"
+                className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-900"
               >
                 <option value="all">{t.common.all}</option>
                 {BOOKING_STATUSES.map((st) => (
@@ -315,7 +419,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="rounded-3xl bg-white border border-slate-200/90 overflow-hidden">
+          <div className="rounded-3xl bg-white border border-slate-200/80 overflow-hidden">
             {filteredBookings.length === 0 ? (
               <p className="p-8 text-center text-sm text-slate-500">
                 {t.admin.noBookings}
@@ -323,7 +427,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-[#F6F7F9] border-b border-slate-200 text-xs font-bold text-slate-600">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
                     <tr>
                       <th className="px-4 py-3">{t.ticket.referenceCode}</th>
                       <th className="px-4 py-3">{t.ticket.passenger}</th>
@@ -338,9 +442,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     {filteredBookings.map((booking) => {
                       const veh = vehicleMap.get(booking.vehicleId);
                       return (
-                        <tr key={booking.id} className="hover:bg-[#F6F7F9]/70">
+                        <tr key={booking.id} className="hover:bg-slate-50/70">
                           <td className="px-4 py-3 whitespace-nowrap">
-                            <span className="font-mono text-xs font-extrabold text-[#0B0F17]">
+                            <span className="font-mono text-xs font-extrabold text-slate-900">
                               {booking.referenceCode}
                             </span>
                             <span className="block text-[11px] text-slate-500">
@@ -348,7 +452,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             </span>
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap">
-                            <span className="font-bold text-[#0B0F17] block">
+                            <span className="font-bold text-slate-900 block">
                               {booking.passengerName}
                             </span>
                             <span className="text-xs text-slate-500 tabular-nums">
@@ -366,10 +470,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           <td className="px-4 py-3 whitespace-nowrap text-xs text-slate-700">
                             {veh?.model ?? booking.vehicleId}
                           </td>
-                          <td className="px-4 py-3 whitespace-nowrap font-mono text-xs font-bold text-[#0B0F17]">
+                          <td className="px-4 py-3 whitespace-nowrap font-mono text-xs font-bold text-slate-900">
                             {renderSeatLabel(booking)}
                           </td>
-                          <td className="px-4 py-3 whitespace-nowrap text-right font-mono text-xs font-extrabold text-[#0B0F17] tabular-nums">
+                          <td className="px-4 py-3 whitespace-nowrap text-right font-mono text-xs font-extrabold text-slate-900 tabular-nums">
                             {formatMmk(booking.totalFareMmk)}
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap">
@@ -378,7 +482,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               value={booking.status}
                               onChange={(e) =>
                                 onUpdateBookingStatus(
-                                  booking.id,
+                                  booking,
                                   e.target.value as BookingStatus
                                 )
                               }
@@ -425,44 +529,150 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         />
       )}
 
+      {/* Multi-Admin Account Management Tab */}
+      {subTab === 'admins' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleAddAdminSubmit}
+            className="rounded-3xl bg-white border border-slate-200/80 p-5 space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-base font-bold text-slate-900">
+                  {lang === 'my' ? 'Admin အကောင့်အသစ် ထည့်သွင်းရန်' : 'Add Admin Account'}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {lang === 'my'
+                    ? 'ထည့်သွင်းထားသော အီးမေးလ်ဖြင့် Profile မှ ဝင်ရောက်ပါက Admin Console ကို အလိုအလျောက် မြင်ရပါမည်။'
+                    : 'Any user who signs in with an email listed below gets Admin Console access.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <input
+                type="email"
+                required
+                value={newAdminEmail}
+                onChange={(e) => setNewAdminEmail(e.target.value)}
+                placeholder="staff@evernewev.com"
+                className="sm:col-span-5 min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+              />
+              <input
+                type="text"
+                value={newAdminName}
+                onChange={(e) => setNewAdminName(e.target.value)}
+                placeholder={lang === 'my' ? 'အမည်' : 'Display name'}
+                className="sm:col-span-3 min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+              />
+              <select
+                value={newAdminRole}
+                onChange={(e) => setNewAdminRole(e.target.value as 'admin' | 'owner')}
+                className="sm:col-span-2 min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-sm font-semibold text-slate-800"
+              >
+                <option value="admin">Admin</option>
+                <option value="owner">Owner</option>
+              </select>
+              <button
+                type="submit"
+                className="sm:col-span-2 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                {lang === 'my' ? 'ထည့်မည်' : 'Add'}
+              </button>
+            </div>
+
+            {adminMsg && (
+              <p
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold border ${
+                  adminMsg.kind === 'ok'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-red-50 text-red-700 border-red-200'
+                }`}
+              >
+                {adminMsg.text}
+              </p>
+            )}
+          </form>
+
+          <div className="rounded-3xl bg-white border border-slate-200/80 overflow-hidden">
+            <div className="divide-y divide-slate-100">
+              {admins.map((admin) => {
+                const isPrimary = admin.email.toLowerCase() === PRIMARY_OWNER_EMAIL;
+                return (
+                  <div
+                    key={admin.email}
+                    className="px-5 py-3.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900 truncate">
+                          {admin.displayName}
+                        </span>
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                            admin.role === 'owner'
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {admin.role}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 font-mono truncate">
+                        {admin.email}
+                      </p>
+                    </div>
+
+                    {isPrimary ? (
+                      <span className="text-[11px] font-semibold text-slate-400 shrink-0">
+                        {lang === 'my' ? 'မူလပိုင်ရှင်' : 'Primary Owner'}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteAdmin(admin.email)}
+                        aria-label={`Remove admin ${admin.email}`}
+                        className="inline-flex items-center gap-1 rounded-lg bg-red-50 hover:bg-red-100 px-2.5 py-1.5 text-xs font-bold text-red-700 cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {t.common.delete}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {subTab === 'data' && (
-        <div className="rounded-3xl bg-white border border-slate-200/90 p-5 sm:p-6 space-y-5">
+        <div className="rounded-3xl bg-white border border-slate-200/80 p-5 sm:p-6 space-y-5">
           <div className="flex items-start gap-3">
-            <div className="h-10 w-10 rounded-xl bg-[#0B0F17] text-[#FFD302] flex items-center justify-center shrink-0">
+            <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
               <Database className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="font-display text-base font-extrabold text-[#0B0F17]">
+              <h2 className="font-display text-base font-bold text-slate-900">
                 {t.admin.tabData}
               </h2>
               <p className="mt-1 text-sm text-slate-600 leading-relaxed max-w-2xl">
-                {t.admin.dataPortabilityDesc}
+                {lang === 'my'
+                  ? 'Firebase Spark Plan (အခမဲ့) ဖြင့် Storage မလိုဘဲ Firestore collections (cars, trips, bookings, users, admins) တွင် သိမ်းဆည်းပါသည်။'
+                  : 'Built for Firebase Spark free plan (no Storage needed). Uses Firestore collections: cars, trips, bookings, users, and admins.'}
               </p>
             </div>
-          </div>
-
-          <div className="rounded-2xl bg-[#F6F7F9] border border-slate-200 p-4 text-xs text-slate-700 leading-relaxed flex items-start gap-2.5">
-            {isFirebaseConfigured ? (
-              <Cloud className="h-4 w-4 text-[#0B0F17] shrink-0 mt-0.5" />
-            ) : (
-              <HardDrive className="h-4 w-4 text-[#CD0006] shrink-0 mt-0.5" />
-            )}
-            <span>
-              {isFirebaseConfigured
-                ? lang === 'my'
-                  ? 'Firebase Cloud ချိတ်ဆက်ထားပြီးဖြစ်သည်။ ကား၊ ခရီးစဉ်နှင့် ဘွတ်ကင်များကို Cloud Firestore တွင် သိမ်းဆည်းပါသည်။'
-                  : 'Connected to Firebase Cloud. Vehicles, trips, and bookings sync to Firestore and photos upload to Firebase Storage.'
-                : lang === 'my'
-                  ? 'လက်ရှိ Local Demo Mode ဖြင့် အလုပ်လုပ်နေပါသည်။ Netlify တွင် VITE_FIREBASE_* environment variables ထည့်သွင်းပြီး Firebase ချိတ်ဆက်နိုင်ပါသည်။'
-                  : 'Running in Local Demo Mode. Add your VITE_FIREBASE_* environment variables in Netlify to activate Firebase Auth, Firestore, and Storage.'}
-            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={handleExport}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#0B0F17] hover:bg-slate-800 px-4 py-2 text-sm font-bold text-[#FFD302] cursor-pointer"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 px-4 py-2 text-sm font-bold text-white cursor-pointer"
             >
               <Download className="h-4 w-4" />
               {t.admin.exportJsonBtn}
@@ -471,7 +681,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-sm font-bold text-[#0B0F17] cursor-pointer"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-sm font-bold text-slate-900 cursor-pointer"
             >
               <Upload className="h-4 w-4" />
               {t.admin.importJsonBtn}
@@ -487,7 +697,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <button
               type="button"
               onClick={() => setResetOpen(true)}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 px-4 py-2 text-sm font-bold text-[#CD0006] cursor-pointer"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 px-4 py-2 text-sm font-bold text-red-700 cursor-pointer"
             >
               <RotateCcw className="h-4 w-4" />
               {t.admin.resetDemoBtn}
@@ -498,8 +708,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <p
               className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
                 dataMessage.kind === 'ok'
-                  ? 'bg-[#FFFBEB] text-[#0B0F17] border-[#FFD302]'
-                  : 'bg-red-50 text-[#CD0006] border-red-200'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-red-50 text-red-700 border-red-200'
               }`}
             >
               {dataMessage.text}

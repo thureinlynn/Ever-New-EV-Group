@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDownUp,
   Ban,
   BatteryCharging,
   CheckCircle2,
@@ -14,6 +15,7 @@ import type {
   PaymentMethod,
   RouteId,
   Trip,
+  UserProfile,
   Vehicle,
 } from '../types';
 import type { TranslationStrings } from '../i18n/translations';
@@ -21,9 +23,12 @@ import {
   checkVehicleCharterAvailability,
   formatMmk,
   formatTimeDisplay,
+  getRouteEndpoints,
   getRouteLabel,
+  timesOverlap,
+  VEHICLE_TURNAROUND_MINUTES,
 } from '../utils/availability';
-import { RouteCorridorBar } from './RouteCorridorBar';
+import { REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
 import { VehicleCardImage } from './VehicleCardImage';
 
 interface CharterCarViewProps {
@@ -33,6 +38,7 @@ interface CharterCarViewProps {
   vehicles: Vehicle[];
   trips: Trip[];
   bookings: Booking[];
+  currentUser?: UserProfile | null;
   lang: Language;
   t: TranslationStrings;
   onChangeRoute: (route: RouteId) => void;
@@ -61,6 +67,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
   vehicles,
   trips,
   bookings,
+  currentUser,
   lang,
   t,
   onChangeRoute,
@@ -69,7 +76,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
   onConfirmCharterBooking,
 }) => {
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
-  const [passengerName, setPassengerName] = useState('');
+  const [passengerName, setPassengerName] = useState(currentUser?.displayName ?? '');
   const [passengerPhone, setPassengerPhone] = useState('');
   const [pickupPoint, setPickupPoint] = useState('');
   const [dropoffPoint, setDropoffPoint] = useState('');
@@ -83,23 +90,48 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
   );
 
   const availabilityRows = useMemo(() => {
-    return activeVehicles.map((vehicle) => ({
-      vehicle,
-      availability: checkVehicleCharterAvailability(
+    return activeVehicles.map((vehicle) => {
+      const base = checkVehicleCharterAvailability(
         vehicle.id,
         date,
         time,
         trips,
         bookings
-      ),
-    }));
+      );
+      if (!base.available) return { vehicle, availability: base };
+      // Also honor Spark-plan public conflict slots stored on cars/{carId}
+      const slotConflict = (vehicle.activeSlots ?? []).find(
+        (s) => s.date === date && timesOverlap(s.time, time, VEHICLE_TURNAROUND_MINUTES)
+      );
+      if (slotConflict) {
+        return {
+          vehicle,
+          availability: {
+            available: false,
+            conflict: {
+              kind: slotConflict.type,
+              referenceId: slotConflict.bookingId,
+              label: slotConflict.label,
+              date: slotConflict.date,
+              time: slotConflict.time,
+              route: slotConflict.route,
+            },
+          },
+        };
+      }
+      return { vehicle, availability: base };
+    });
   }, [activeVehicles, date, time, trips, bookings]);
 
   const availableCount = availabilityRows.filter((r) => r.availability.available).length;
+  const { from, to } = getRouteEndpoints(route, lang);
 
   const openModal = (vehicle: Vehicle) => {
     setErrorMsg('');
     setSelectedVehicle(vehicle);
+    if (currentUser?.displayName && !passengerName) {
+      setPassengerName(currentUser.displayName);
+    }
     setPickupPoint(
       route === 'tgo-ygn'
         ? lang === 'my'
@@ -161,116 +193,114 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <RouteCorridorBar
-        route={route}
-        lang={lang}
-        t={t}
-        showHeroCar={false}
-        onSwapRoute={() =>
-          onChangeRoute(route === 'tgo-ygn' ? 'ygn-tgo' : 'tgo-ygn')
-        }
-      />
-
-      <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0B0F17] [text-wrap:balance]">
-          {t.charter.heroTitle}
-        </h1>
-        <p className="mt-1.5 text-sm text-slate-600 max-w-2xl leading-relaxed">
-          {t.charter.heroSubtitle}
-        </p>
-      </div>
-
-      {/* Charter Filter Dock */}
-      <div className="rounded-3xl bg-white border border-slate-200/90 shadow-sm p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div>
-          <label
-            htmlFor="charter-route"
-            className="block text-xs font-bold text-slate-600 mb-1.5"
-          >
-            {t.charter.routeLabel}
-          </label>
-          <select
-            id="charter-route"
-            value={route}
-            onChange={(e) => onChangeRoute(e.target.value as RouteId)}
-            className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 font-bold text-[#0B0F17] focus:bg-white focus:border-[#0B0F17] focus:outline-none focus:ring-2 focus:ring-[#FFD302]/60 transition-colors"
-          >
-            <option value="tgo-ygn">{getRouteLabel('tgo-ygn', lang)}</option>
-            <option value="ygn-tgo">{getRouteLabel('ygn-tgo', lang)}</option>
-          </select>
+      {/* Clean Grab-Style Charter Header Card */}
+      <section className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-emerald-700 tracking-wide">
+              {t.corridor.evExpress} · {t.ticket.wholeCar}
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 mt-0.5 leading-[1.35]">
+              {t.charter.heroTitle}
+            </h1>
+            <p className="mt-1 text-sm text-slate-500 max-w-2xl leading-relaxed">
+              {t.charter.heroSubtitle}
+            </p>
+          </div>
+          <span className="self-start sm:self-center font-mono text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl whitespace-nowrap shrink-0 tabular-nums">
+            {availableCount}/{activeVehicles.length} {t.common.available}
+          </span>
         </div>
 
-        <div>
-          <label
-            htmlFor="charter-date"
-            className="block text-xs font-bold text-slate-600 mb-1.5"
-          >
-            {t.charter.dateLabel}
-          </label>
-          <input
-            id="charter-date"
-            type="date"
-            value={date}
-            onChange={(e) => e.target.value && onChangeDate(e.target.value)}
-            className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 font-bold text-[#0B0F17] tabular-nums focus:bg-white focus:border-[#0B0F17] focus:outline-none focus:ring-2 focus:ring-[#FFD302]/60 transition-colors"
-          />
+        {/* Simple Route + Date + Time Picker */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+          <div className="md:col-span-5 flex items-center gap-2 rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
+            <div className="min-w-0 flex-1">
+              <span className="block text-[10px] font-semibold text-slate-500">
+                {t.charter.routeLabel}
+              </span>
+              <span className="font-display text-sm font-bold text-slate-900 truncate block">
+                {from} → {to}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onChangeRoute(route === 'tgo-ygn' ? 'ygn-tgo' : 'tgo-ygn')}
+              aria-label="Swap route"
+              className="h-9 w-9 rounded-full bg-white border border-slate-200 text-slate-700 hover:text-emerald-700 hover:border-emerald-300 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ArrowDownUp className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="md:col-span-4">
+            <label
+              htmlFor="charter-date"
+              className="block text-[11px] font-semibold text-slate-500 mb-1"
+            >
+              {t.charter.dateLabel}
+            </label>
+            <input
+              id="charter-date"
+              type="date"
+              value={date}
+              onChange={(e) => e.target.value && onChangeDate(e.target.value)}
+              className="w-full min-h-[44px] rounded-2xl border border-slate-200 bg-slate-50 px-3.5 font-semibold text-slate-900 tabular-nums focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 transition-colors"
+            />
+          </div>
+
+          <div className="md:col-span-3">
+            <label
+              htmlFor="charter-time"
+              className="block text-[11px] font-semibold text-slate-500 mb-1"
+            >
+              {t.charter.timeLabel}
+            </label>
+            <input
+              id="charter-time"
+              type="time"
+              value={time}
+              onChange={(e) => e.target.value && onChangeTime(e.target.value)}
+              className="w-full min-h-[44px] rounded-2xl border border-slate-200 bg-slate-50 px-3.5 font-semibold text-slate-900 tabular-nums focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 transition-colors"
+            />
+          </div>
         </div>
 
-        <div>
-          <label
-            htmlFor="charter-time"
-            className="block text-xs font-bold text-slate-600 mb-1.5"
-          >
-            {t.charter.timeLabel}
-          </label>
-          <input
-            id="charter-time"
-            type="time"
-            value={time}
-            onChange={(e) => e.target.value && onChangeTime(e.target.value)}
-            className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 font-bold text-[#0B0F17] tabular-nums focus:bg-white focus:border-[#0B0F17] focus:outline-none focus:ring-2 focus:ring-[#FFD302]/60 transition-colors"
-          />
+        <div className="flex items-start sm:items-center gap-2 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 px-3.5 py-2.5 text-xs text-emerald-900">
+          <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5 sm:mt-0" />
+          <span>{t.charter.conflictNotice}</span>
         </div>
-      </div>
-
-      {/* Conflict Guard Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl bg-[#0B0F17] text-white px-4 py-3 text-xs">
-        <div className="flex items-start sm:items-center gap-2.5">
-          <ShieldCheck className="h-4 w-4 text-[#FFD302] shrink-0 mt-0.5 sm:mt-0" />
-          <span className="text-slate-200">{t.charter.conflictNotice}</span>
-        </div>
-        <span className="font-mono font-extrabold text-[#0B0F17] bg-[#FFD302] px-2.5 py-1 rounded-lg whitespace-nowrap shrink-0 tabular-nums self-start sm:self-auto">
-          {availableCount}/{activeVehicles.length} {t.common.available}
-        </span>
-      </div>
+      </section>
 
       {/* Vehicle Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {availabilityRows.map(({ vehicle, availability }) => {
           const isAvail = availability.available;
           const conflict = availability.conflict;
+          const imgSrc = vehicle.photoUrl || vehicle.photoDataUrl || '';
 
           return (
             <article
               key={vehicle.id}
-              className={`rounded-3xl bg-white border overflow-hidden flex flex-col transition-all duration-200 ${
+              className={`rounded-3xl bg-white border overflow-hidden flex flex-col transition-all ${
                 isAvail
-                  ? 'border-slate-200/90 hover:border-[#0B0F17]/40 hover:shadow-md'
-                  : 'border-red-200 bg-slate-50/60'
+                  ? 'border-slate-200/80 hover:border-slate-300 hover:shadow-sm'
+                  : 'border-red-200/80 bg-slate-50/60'
               }`}
             >
               <div className="relative aspect-[16/9] bg-white border-b border-slate-100 overflow-hidden">
                 <VehicleCardImage
-                  src={vehicle.photoUrl}
+                  src={imgSrc}
                   alt={vehicle.model}
-                  className={`h-full w-full ${!isAvail ? 'grayscale-[50%] opacity-75' : ''}`}
+                  fallbackSrc={REAL_BZ3X_PHOTO}
+                  className={`h-full w-full ${!isAvail ? 'grayscale-[40%] opacity-75' : ''}`}
                 />
                 <div className="absolute top-3 left-3">
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-extrabold shadow-xs ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold shadow-xs ${
                       isAvail
-                        ? 'bg-[#0B0F17] text-[#FFD302]'
-                        : 'bg-[#CD0006] text-white'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-red-600 text-white'
                     }`}
                   >
                     {isAvail ? (
@@ -290,20 +320,16 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
 
               <div className="p-5 flex-1 flex flex-col justify-between gap-4">
                 <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-xs text-slate-500 font-semibold">
-                        {vehicle.name} · {vehicle.plateNumber}
-                      </p>
-                      <h2 className="font-display text-lg font-extrabold text-[#0B0F17] mt-0.5">
-                        {vehicle.model}
-                      </h2>
-                    </div>
-                  </div>
+                  <p className="text-xs text-slate-500 font-mono">
+                    {vehicle.name} · {vehicle.plateNumber}
+                  </p>
+                  <h2 className="font-display text-lg font-bold text-slate-900 mt-0.5">
+                    {vehicle.model}
+                  </h2>
 
-                  <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 font-medium tabular-nums">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">
                     <span className="inline-flex items-center gap-1">
-                      <BatteryCharging className="h-3.5 w-3.5 text-[#0B0F17]" />
+                      <BatteryCharging className="h-3.5 w-3.5 text-emerald-600" />
                       {vehicle.batteryRangeKm} km
                     </span>
                     <span aria-hidden="true" className="text-slate-300">·</span>
@@ -311,13 +337,11 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                       <Users className="h-3.5 w-3.5 text-slate-400" />
                       {vehicle.layout}
                     </span>
-                    <span aria-hidden="true" className="text-slate-300">·</span>
-                    <span>{vehicle.color}</span>
                   </div>
 
                   {!isAvail && conflict && (
-                    <div className="mt-3 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-[#990005] flex items-center gap-2">
-                      <AlertCircle className="h-4 w-4 text-[#CD0006] shrink-0" />
+                    <div className="mt-3 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 flex items-center gap-2">
+                      <AlertCircle className="h-4 w-4 shrink-0" />
                       <span className="font-semibold">
                         {conflict.kind === 'charter'
                           ? t.charter.blockedReasonCharter
@@ -327,8 +351,8 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                     </div>
                   )}
 
-                  {isAvail && (
-                    <p className="mt-3 text-xs text-slate-500 leading-relaxed">
+                  {isAvail && vehicle.features.length > 0 && (
+                    <p className="mt-2.5 text-xs text-slate-500">
                       {vehicle.features.join(' · ')}
                     </p>
                   )}
@@ -339,7 +363,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                     <span className="block text-[11px] font-medium text-slate-500">
                       {t.charter.flatRateLabel}
                     </span>
-                    <span className="font-mono text-lg font-extrabold text-[#0B0F17] tabular-nums">
+                    <span className="font-mono text-lg font-extrabold text-slate-900 tabular-nums">
                       {formatMmk(vehicle.charterPriceMmk)}
                     </span>
                   </div>
@@ -348,9 +372,9 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                     type="button"
                     disabled={!isAvail}
                     onClick={() => openModal(vehicle)}
-                    className={`min-h-[44px] rounded-xl px-5 py-2 text-sm font-extrabold transition-all whitespace-nowrap active:scale-[0.98] ${
+                    className={`min-h-[44px] rounded-xl px-5 py-2 text-sm font-bold transition-all whitespace-nowrap active:scale-[0.98] ${
                       isAvail
-                        ? 'bg-[#FFD302] hover:bg-[#F2C600] text-[#0B0F17] cursor-pointer shadow-xs'
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shadow-xs'
                         : 'bg-slate-200 text-slate-500 cursor-not-allowed'
                     }`}
                   >
@@ -366,19 +390,18 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
       {/* Charter Booking Drawer / Modal */}
       {selectedVehicle && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0B0F17]/65 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
           role="dialog"
           aria-modal="true"
           aria-labelledby="charter-modal-title"
         >
           <div className="w-full max-w-lg max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-sheet-up sm:animate-panel-in pb-safe">
-            <div className="h-1.5 w-full ev-livery-stripe shrink-0" />
-            <div className="bg-[#0B0F17] text-white flex items-start justify-between gap-3 px-5 py-4">
+            <div className="bg-white border-b border-slate-200 flex items-start justify-between gap-3 px-5 py-4 shrink-0">
               <div>
-                <h3 id="charter-modal-title" className="font-display text-base font-extrabold">
+                <h3 id="charter-modal-title" className="font-display text-base font-extrabold text-slate-900">
                   {t.charter.modalTitle}
                 </h3>
-                <p className="text-xs text-[#FFD302] font-semibold mt-0.5 tabular-nums">
+                <p className="text-xs text-emerald-700 font-semibold mt-0.5 tabular-nums">
                   {selectedVehicle.model} · {getRouteLabel(route, lang)} · {date}{' '}
                   {formatTimeDisplay(time)}
                 </p>
@@ -387,7 +410,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                 type="button"
                 onClick={() => setSelectedVehicle(null)}
                 aria-label={t.common.close}
-                className="h-9 w-9 flex items-center justify-center rounded-xl text-slate-300 hover:bg-white/10 cursor-pointer"
+                className="h-9 w-9 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -401,7 +424,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                 <div>
                   <label
                     htmlFor="charter-name"
-                    className="block text-xs font-bold text-slate-700 mb-1"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
                   >
                     {t.bookSeat.passengerName} *
                   </label>
@@ -411,13 +434,13 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                     value={passengerName}
                     onChange={(e) => setPassengerName(e.target.value)}
                     placeholder={lang === 'my' ? 'အမည် သို့မဟုတ် ကုမ္ပဏီ' : 'Full name or company'}
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 focus:bg-white focus:border-[#0B0F17] focus:outline-none focus:ring-2 focus:ring-[#FFD302]/60"
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="charter-phone"
-                    className="block text-xs font-bold text-slate-700 mb-1"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
                   >
                     {t.bookSeat.passengerPhone} *
                   </label>
@@ -427,7 +450,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                     value={passengerPhone}
                     onChange={(e) => setPassengerPhone(e.target.value)}
                     placeholder="09-xxxxxxxxx"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 tabular-nums focus:bg-white focus:border-[#0B0F17] focus:outline-none focus:ring-2 focus:ring-[#FFD302]/60"
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 tabular-nums focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
                   />
                 </div>
               </div>
@@ -435,7 +458,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
               <div>
                 <label
                   htmlFor="charter-pickup"
-                  className="block text-xs font-bold text-slate-700 mb-1"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
                 >
                   {t.bookSeat.pickupPoint} *
                 </label>
@@ -444,14 +467,14 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                   type="text"
                   value={pickupPoint}
                   onChange={(e) => setPickupPoint(e.target.value)}
-                  className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 focus:bg-white focus:border-[#0B0F17] focus:outline-none focus:ring-2 focus:ring-[#FFD302]/60"
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="charter-dropoff"
-                  className="block text-xs font-bold text-slate-700 mb-1"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
                 >
                   {t.bookSeat.dropoffPoint} *
                 </label>
@@ -460,12 +483,12 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                   type="text"
                   value={dropoffPoint}
                   onChange={(e) => setDropoffPoint(e.target.value)}
-                  className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 focus:bg-white focus:border-[#0B0F17] focus:outline-none focus:ring-2 focus:ring-[#FFD302]/60"
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
                 />
               </div>
 
               <div>
-                <span className="block text-xs font-bold text-slate-700 mb-1.5">
+                <span className="block text-xs font-semibold text-slate-700 mb-1.5">
                   {t.bookSeat.paymentMethod}
                 </span>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -476,7 +499,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                       onClick={() => setPaymentMethod(pm)}
                       className={`min-h-[38px] rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
                         paymentMethod === pm
-                          ? 'bg-[#0B0F17] text-[#FFD302] border-[#0B0F17]'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
                           : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
                       }`}
                     >
@@ -489,7 +512,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
               <div>
                 <label
                   htmlFor="charter-note"
-                  className="block text-xs font-bold text-slate-700 mb-1"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
                 >
                   {t.bookSeat.paymentNote}
                 </label>
@@ -498,15 +521,15 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                   type="text"
                   value={paymentNote}
                   onChange={(e) => setPaymentNote(e.target.value)}
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 focus:bg-white focus:border-[#0B0F17] focus:outline-none focus:ring-2 focus:ring-[#FFD302]/60"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
                 />
               </div>
 
-              <div className="rounded-2xl bg-[#FFFBEB] border border-[#FFD302]/70 px-4 py-3 flex items-center justify-between">
-                <span className="text-xs font-bold text-[#0B0F17]">
+              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-900">
                   {t.charter.flatRateLabel}
                 </span>
-                <span className="font-mono text-base font-extrabold text-[#0B0F17] tabular-nums">
+                <span className="font-mono text-base font-extrabold text-emerald-900 tabular-nums">
                   {formatMmk(selectedVehicle.charterPriceMmk)}
                 </span>
               </div>
@@ -514,7 +537,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
               {errorMsg && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-[#CD0006]"
+                  className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-700"
                 >
                   <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>{errorMsg}</span>
@@ -523,7 +546,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] rounded-xl bg-[#FFD302] hover:bg-[#F2C600] text-[#0B0F17] text-sm font-extrabold transition-all active:scale-[0.99] cursor-pointer shadow-sm"
+                className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-all active:scale-[0.99] cursor-pointer shadow-sm"
               >
                 {t.charter.confirmCharterBtn}
               </button>

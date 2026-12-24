@@ -1,7 +1,6 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, type Auth } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
-import { getStorage, type FirebaseStorage } from 'firebase/storage';
 
 export enum OperationType {
   CREATE = 'create',
@@ -22,6 +21,17 @@ export interface FirestoreErrorInfo {
 
 const env = import.meta.env;
 
+const REQUIRED_ENV_KEYS = [
+  ['VITE_FIREBASE_API_KEY', env.VITE_FIREBASE_API_KEY],
+  ['VITE_FIREBASE_AUTH_DOMAIN', env.VITE_FIREBASE_AUTH_DOMAIN],
+  ['VITE_FIREBASE_PROJECT_ID', env.VITE_FIREBASE_PROJECT_ID],
+  ['VITE_FIREBASE_APP_ID', env.VITE_FIREBASE_APP_ID],
+] as const;
+
+export const missingFirebaseEnvVars: string[] = REQUIRED_ENV_KEYS.filter(
+  ([, value]) => !value || String(value).trim() === ''
+).map(([key]) => key);
+
 const firebaseConfig = {
   apiKey: env.VITE_FIREBASE_API_KEY ?? '',
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN ?? '',
@@ -31,17 +41,11 @@ const firebaseConfig = {
   appId: env.VITE_FIREBASE_APP_ID ?? '',
 };
 
-export const isFirebaseConfigured = Boolean(
-  firebaseConfig.apiKey &&
-    firebaseConfig.authDomain &&
-    firebaseConfig.projectId &&
-    firebaseConfig.appId
-);
+export const isFirebaseConfigured = missingFirebaseEnvVars.length === 0;
 
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
-let storageInstance: FirebaseStorage | null = null;
 
 if (isFirebaseConfigured) {
   appInstance = initializeApp(firebaseConfig);
@@ -52,13 +56,14 @@ if (isFirebaseConfigured) {
   dbInstance = databaseId
     ? getFirestore(appInstance, databaseId)
     : getFirestore(appInstance);
-  storageInstance = getStorage(appInstance);
 }
 
 export const firebaseApp = appInstance;
 export const firebaseAuth = authInstance;
 export const firestoreDb = dbInstance;
-export const firebaseStorage = storageInstance;
+
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export function handleFirestoreError(
   error: unknown,

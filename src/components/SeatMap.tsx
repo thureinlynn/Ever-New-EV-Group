@@ -57,12 +57,12 @@ export const SeatMap: React.FC<SeatMapProps> = ({
 
     const stateStyles =
       state === 'selected'
-        ? 'bg-[#FFD302] text-[#0B0F17] border-[#0B0F17] shadow-sm ring-2 ring-[#FFD302]/50'
+        ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm ring-2 ring-emerald-200'
         : state === 'booked'
           ? 'bg-slate-200/90 text-slate-500 border-slate-300 cursor-not-allowed'
           : state === 'locked'
-            ? 'bg-red-50 text-[#CD0006] border-red-200 cursor-not-allowed'
-            : 'bg-white text-[#0B0F17] border-slate-200 hover:border-[#0B0F17] hover:bg-[#FFD302]/12 cursor-pointer';
+            ? 'bg-amber-50 text-amber-700 border-amber-200 cursor-not-allowed'
+            : 'bg-white text-slate-900 border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/40 cursor-pointer';
 
     const statusIcon =
       state === 'selected' ? (
@@ -91,7 +91,7 @@ export const SeatMap: React.FC<SeatMapProps> = ({
         aria-pressed={state === 'selected'}
         aria-label={`${seat.code} ${seatLabel} - ${stateLabel} - ${formatMmk(price)}`}
         onClick={() => onToggleSeat(seat.id)}
-        className={`relative min-w-0 w-full min-h-[68px] sm:min-h-[74px] rounded-2xl border px-1.5 sm:px-2 py-2 flex flex-col items-center justify-center gap-0.5 overflow-hidden transition-all active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B0F17] ${stateStyles}`}
+        className={`relative min-w-0 w-full min-h-[68px] sm:min-h-[74px] rounded-2xl border px-1.5 sm:px-2 py-2 flex flex-col items-center justify-center gap-0.5 overflow-hidden transition-all active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${stateStyles}`}
       >
         <div className="flex items-center justify-center gap-1 min-w-0 max-w-full">
           {statusIcon}
@@ -102,7 +102,7 @@ export const SeatMap: React.FC<SeatMapProps> = ({
         <span
           className={`text-[10px] leading-tight text-center max-w-full truncate ${
             state === 'selected'
-              ? 'text-[#0B0F17]/80 font-semibold'
+              ? 'text-emerald-100 font-semibold'
               : 'text-slate-500'
           }`}
         >
@@ -111,11 +111,11 @@ export const SeatMap: React.FC<SeatMapProps> = ({
         <span
           className={`font-mono text-[11px] font-bold tabular-nums leading-tight ${
             state === 'selected'
-              ? 'text-[#0B0F17]'
+              ? 'text-white'
               : state === 'booked'
                 ? 'text-slate-500'
                 : state === 'locked'
-                  ? 'text-[#CD0006]'
+                  ? 'text-amber-700'
                   : 'text-emerald-700'
           }`}
         >
@@ -132,13 +132,13 @@ export const SeatMap: React.FC<SeatMapProps> = ({
   return (
     <div className="w-full max-w-full space-y-3 overflow-hidden">
       {/* Compact Legend */}
-      <div className="flex flex-wrap items-center justify-center sm:justify-between gap-x-3 gap-y-1.5 text-[11px] text-slate-600 bg-[#F6F7F9] border border-slate-200/70 rounded-xl px-2.5 py-2">
+      <div className="flex flex-wrap items-center justify-center sm:justify-between gap-x-3 gap-y-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200/70 rounded-xl px-2.5 py-2">
         <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap">
           <span className="h-3 w-3 rounded border border-slate-300 bg-white inline-block shrink-0" />
           {t.bookSeat.legendAvailable}
         </span>
         <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap">
-          <span className="h-3 w-3 rounded border border-[#0B0F17] bg-[#FFD302] inline-block shrink-0" />
+          <span className="h-3 w-3 rounded border border-emerald-700 bg-emerald-600 inline-block shrink-0" />
           {t.bookSeat.legendSelected}
         </span>
         <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap">
@@ -146,16 +146,15 @@ export const SeatMap: React.FC<SeatMapProps> = ({
           {t.bookSeat.legendBooked}
         </span>
         <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap">
-          <span className="h-3 w-3 rounded border border-red-200 bg-red-50 inline-block shrink-0" />
+          <span className="h-3 w-3 rounded border border-amber-200 bg-amber-50 inline-block shrink-0" />
           {t.bookSeat.legendLocked}
         </span>
       </div>
 
       {/* Responsive Top-Down EV Cabin Frame */}
-      <div className="mx-auto w-full max-w-[336px] rounded-[24px] sm:rounded-[28px] border border-slate-200/90 bg-gradient-to-b from-slate-100 via-[#F6F7F9] to-slate-100/80 px-2.5 py-3 sm:p-4 shadow-inner overflow-hidden">
-        {/* Windshield front curve indicator */}
+      <div className="mx-auto w-full max-w-[336px] rounded-[24px] sm:rounded-[28px] border border-slate-200/90 bg-slate-100/80 px-2.5 py-3 sm:p-4 overflow-hidden">
         <div className="flex flex-col items-center mb-3">
-          <div className="h-1.5 w-20 rounded-full bg-[#0B0F17]/20" />
+          <div className="h-1.5 w-20 rounded-full bg-slate-300" />
           <span className="mt-1 text-[9px] font-bold tracking-widest uppercase text-slate-400">
             {lang === 'my' ? 'ကားရှေ့ဘက်' : 'FRONT'}
           </span>
@@ -174,7 +173,7 @@ export const SeatMap: React.FC<SeatMapProps> = ({
                       : 'grid-cols-[minmax(0,1fr)_minmax(0,0.65fr)_minmax(0,1fr)]'
                   }`}
                 >
-                  <div className="min-w-0 w-full min-h-[68px] sm:min-h-[74px] rounded-2xl border border-dashed border-slate-300 bg-[#0B0F17]/[0.04] px-1.5 py-2 flex flex-col items-center justify-center gap-1 text-slate-600 overflow-hidden">
+                  <div className="min-w-0 w-full min-h-[68px] sm:min-h-[74px] rounded-2xl border border-dashed border-slate-300 bg-slate-200/50 px-1.5 py-2 flex flex-col items-center justify-center gap-1 text-slate-600 overflow-hidden">
                     <UserRound className="h-4 w-4 shrink-0" />
                     <span className="text-[10px] sm:text-[11px] font-semibold text-center leading-tight truncate max-w-full">
                       {t.bookSeat.driverLabel}

@@ -25,8 +25,8 @@ export default defineConfig(() => {
           short_name: 'Ever New EV',
           description:
             'Electric Vehicle (EV) taxi seat booking and whole-car charter between Taungoo and Yangon, Myanmar.',
-          theme_color: '#FFD302',
-          background_color: '#0B0F17',
+          theme_color: '#059669',
+          background_color: '#FFFFFF',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '/',

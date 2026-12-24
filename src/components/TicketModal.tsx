@@ -49,49 +49,48 @@ export const TicketModal: React.FC<TicketModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0B0F17]/70 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="ticket-modal-title"
     >
       <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden animate-sheet-up sm:animate-panel-in border border-slate-200 pb-safe">
-        <div className="h-1.5 w-full ev-livery-stripe" />
-        <div className="bg-[#0B0F17] text-white px-5 py-4 flex items-center justify-between">
+        <div className="bg-emerald-600 text-white px-5 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <CheckCircle2 className="h-6 w-6 text-[#FFD302] shrink-0" />
+            <CheckCircle2 className="h-6 w-6 text-white shrink-0" />
             <div>
-              <h3 id="ticket-modal-title" className="font-display text-base font-extrabold leading-snug">
+              <h3 id="ticket-modal-title" className="font-display text-base font-bold leading-snug">
                 {booking.type === 'charter'
                   ? t.ticket.charterConfirmedTitle
                   : t.ticket.confirmedTitle}
               </h3>
-              <p className="text-xs text-slate-300 mt-0.5">Ever New EV Group</p>
+              <p className="text-xs text-emerald-100 mt-0.5">Ever New EV Group</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={t.common.close}
-            className="h-9 w-9 flex items-center justify-center rounded-xl text-slate-300 hover:bg-white/10 cursor-pointer"
+            className="h-9 w-9 flex items-center justify-center rounded-xl text-emerald-100 hover:bg-white/15 cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="flex items-center justify-between rounded-2xl bg-[#FFFBEB] border border-[#FFD302] px-4 py-3">
+          <div className="flex items-center justify-between rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3">
             <div>
-              <p className="text-[11px] font-bold text-slate-600">
+              <p className="text-[11px] font-semibold text-emerald-800">
                 {t.ticket.referenceCode}
               </p>
-              <p className="font-mono text-lg font-extrabold text-[#0B0F17] tracking-wide">
+              <p className="font-mono text-lg font-extrabold text-slate-900 tracking-wide">
                 {booking.referenceCode}
               </p>
             </div>
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B0F17] hover:bg-slate-800 px-3 py-1.5 text-xs font-bold text-[#FFD302] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white transition-colors cursor-pointer"
             >
               {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
               {copied ? t.ticket.copied : t.ticket.copyBtn}
@@ -101,31 +100,31 @@ export const TicketModal: React.FC<TicketModalProps> = ({
           <dl className="divide-y divide-slate-100 text-sm">
             <div className="flex items-center justify-between py-2.5 gap-3">
               <dt className="text-slate-500">{t.ticket.route}</dt>
-              <dd className="font-bold text-[#0B0F17] text-right">
+              <dd className="font-bold text-slate-900 text-right">
                 {getRouteLabel(booking.route, lang)}
               </dd>
             </div>
             <div className="flex items-center justify-between py-2.5 gap-3">
               <dt className="text-slate-500">{t.ticket.schedule}</dt>
-              <dd className="font-bold text-[#0B0F17] tabular-nums text-right">
+              <dd className="font-bold text-slate-900 tabular-nums text-right">
                 {booking.date} · {formatTimeDisplay(booking.time)}
               </dd>
             </div>
             <div className="flex items-center justify-between py-2.5 gap-3">
               <dt className="text-slate-500">{t.ticket.vehicle}</dt>
-              <dd className="font-semibold text-[#0B0F17] text-right">
+              <dd className="font-semibold text-slate-900 text-right">
                 {vehicle ? `${vehicle.model} (${vehicle.plateNumber})` : booking.vehicleId}
               </dd>
             </div>
             <div className="flex items-center justify-between py-2.5 gap-3">
               <dt className="text-slate-500">{t.ticket.seats}</dt>
-              <dd className="font-extrabold text-[#CD0006] text-right">
+              <dd className="font-bold text-emerald-700 text-right">
                 {seatCodes}
               </dd>
             </div>
             <div className="flex items-center justify-between py-2.5 gap-3">
               <dt className="text-slate-500">{t.ticket.passenger}</dt>
-              <dd className="font-semibold text-[#0B0F17] text-right">
+              <dd className="font-semibold text-slate-900 text-right">
                 {booking.passengerName} · {booking.passengerPhone}
               </dd>
             </div>
@@ -149,7 +148,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
               <BrandLogo size="sm" />
               <span className="text-sm font-bold text-slate-600">{t.ticket.total}</span>
             </div>
-            <span className="font-mono text-lg font-extrabold text-[#0B0F17] tabular-nums">
+            <span className="font-mono text-lg font-extrabold text-slate-900 tabular-nums">
               {formatMmk(booking.totalFareMmk)}
             </span>
           </div>
@@ -157,7 +156,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-full min-h-[46px] rounded-xl bg-[#FFD302] hover:bg-[#F2C600] text-[#0B0F17] text-sm font-extrabold transition-colors cursor-pointer"
+            className="w-full min-h-[46px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition-colors cursor-pointer"
           >
             {t.ticket.doneBtn}
           </button>

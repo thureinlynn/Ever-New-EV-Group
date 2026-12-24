@@ -5,15 +5,22 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isStaff() {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/staffUsers/$(request.auth.uid))
-        && get(/databases/$(database)/documents/staffUsers/$(request.auth.uid)).data.active == true;
+    function emailKey() {
+      return request.auth.token.email.lower();
     }
 
-    function isOwner() {
-      return isStaff()
-        && get(/databases/$(database)/documents/staffUsers/$(request.auth.uid)).data.role == 'owner';
+    function isPrimaryOwner() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && emailKey() == 'evernewev.app@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryOwner()
+        || (isSignedIn()
+          && request.auth.token.email != null
+          && exists(/databases/$(database)/documents/admins/$(emailKey()))
+          && get(/databases/$(database)/documents/admins/$(emailKey())).data.active == true);
     }
 
     function isValidDate(d) {
@@ -24,65 +31,73 @@ service cloud.firestore {
       return t is string && t.matches('^\\d{2}:\\d{2}$');
     }
 
-    function isValidRoute(r) {
-      return r in ['tgo-ygn', 'ygn-tgo'];
-    }
-
     function isValidBookingCreate(data) {
       return data.keys().hasAll([
-          'referenceCode', 'type', 'route', 'date', 'time',
-          'vehicleId', 'seatIds', 'passengerName', 'passengerPhone',
-          'pickupPoint', 'dropoffPoint', 'paymentMethod', 'totalFareMmk', 'status'
+          'referenceCode', 'type', 'route', 'date', 'departureTime',
+          'carId', 'seats', 'customerName', 'phone',
+          'pickup', 'dropoff', 'paymentMethod', 'totalFareMmk', 'status'
         ])
         && data.type in ['seat', 'charter']
-        && isValidRoute(data.route)
         && isValidDate(data.date)
-        && isValidTime(data.time)
-        && data.seatIds is list
-        && data.seatIds.size() <= 8
-        && data.passengerName is string && data.passengerName.size() >= 1 && data.passengerName.size() <= 100
-        && data.passengerPhone is string && data.passengerPhone.size() >= 6 && data.passengerPhone.size() <= 40
-        && data.pickupPoint is string && data.pickupPoint.size() <= 160
-        && data.dropoffPoint is string && data.dropoffPoint.size() <= 160
+        && isValidTime(data.departureTime)
+        && data.seats is list
+        && data.seats.size() <= 8
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 40
+        && data.pickup is string && data.pickup.size() <= 160
+        && data.dropoff is string && data.dropoff.size() <= 160
         && data.paymentMethod in ['KBZPay', 'WavePay', 'AYA Pay', 'Cash']
         && data.totalFareMmk is number && data.totalFareMmk >= 1000
         && data.status in ['Pending', 'Confirmed'];
     }
 
-    // Public can browse active EV fleet cars; only staff/owners can modify.
-    match /vehicles/{vehicleId} {
+    // Public can browse EV fleet; admins manage fleet.
+    // During charter transactions, signed-in/guest booking updates only activeSlots.
+    match /cars/{carId} {
       allow read: if true;
-      allow create, update: if isStaff()
-        && request.resource.data.name is string
-        && request.resource.data.model is string
-        && request.resource.data.layout in ['5-seater', '7-seater']
-        && request.resource.data.charterPriceMmk is number;
-      allow delete: if isOwner();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeSlots']);
     }
 
-    // Public can browse published schedules; only staff can publish/edit/delete.
+    // Public can browse scheduled trips; admins publish/edit/delete.
+    // During seat transactions, booking updates only bookedSeatIds.
     match /trips/{tripId} {
       allow read: if true;
-      allow create, update, delete: if isStaff();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookedSeatIds']);
     }
 
-    // Customers may submit validated bookings; reading full customer PII list,
-    // updating statuses, and cancellations are restricted to authenticated staff.
-    // Note: For strict double-booking prevention in production, route booking creation
-    // through a Cloud Function / Firestore transaction or public availability index.
+    // Customers may submit validated bookings; read own bookings or admin reads all.
     match /bookings/{bookingId} {
       allow create: if isValidBookingCreate(request.resource.data);
-      allow read, update: if isStaff();
-      allow delete: if isOwner();
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow update: if isAdmin();
+      allow delete: if isPrimaryOwner();
     }
 
-    // Staff directory managed strictly by owners; staff can read their own profile.
-    match /staffUsers/{uid} {
-      allow read: if isSignedIn() && (request.auth.uid == uid || isOwner());
-      allow write: if isOwner();
+    // User profile documents: users can read/write only their own profile and cannot escalate role.
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if isSignedIn() && request.auth.uid == uid
+        && (request.resource.data.role == 'user' || isAdmin());
+      allow update: if isSignedIn() && request.auth.uid == uid
+        && (request.resource.data.role == resource.data.role || isAdmin());
+      allow delete: if isPrimaryOwner();
     }
 
-    // Default deny for everything else.
+    // Admin directory keyed by lowercase email.
+    // Users can check their own email doc; admins can view/add/remove non-owner admins.
+    match /admins/{adminEmail} {
+      allow get: if isSignedIn() && (emailKey() == adminEmail || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && (adminEmail != 'evernewev.app@gmail.com' || isPrimaryOwner());
+      allow delete: if isAdmin() && adminEmail != 'evernewev.app@gmail.com';
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

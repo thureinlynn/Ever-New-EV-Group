@@ -1,12 +1,15 @@
 import { buildSeedDatabase } from '../data/seedData';
-import type { AdminSession, AppDatabase } from '../types';
+import type { AdminAccount, AppDatabase, UserProfile } from '../types';
+import { DEFAULT_USER_AVATAR_URL, PRIMARY_OWNER_EMAIL } from './cloudRepository';
 
-const DB_STORAGE_KEY = 'evernew_ev_db_v2';
-const ADMIN_SESSION_KEY = 'evernew_ev_admin_session_v1';
+const DB_STORAGE_KEY = 'evernew_ev_db_v3';
+const USER_SESSION_KEY = 'evernew_ev_user_session_v1';
+const USERS_KEY = 'evernew_ev_users_v1';
+const ADMINS_KEY = 'evernew_ev_admins_v1';
 const LANG_STORAGE_KEY = 'evernew_ev_lang_v1';
 
-// Demo staff credentials (production deployment should use real backend / Firebase Auth)
-export const DEMO_ADMIN_EMAIL = 'evernewev.app@gmail.com';
+// Demo password ONLY for offline/local preview mode (replace with strong Firebase Auth in production)
+export const DEMO_ADMIN_EMAIL = PRIMARY_OWNER_EMAIL;
 export const DEMO_ADMIN_PASS = '123456';
 
 function isBrowser(): boolean {
@@ -23,10 +26,19 @@ export function validateDatabaseShape(raw: unknown): raw is AppDatabase {
   );
 }
 
-/**
- * Repository layer abstracting persistence.
- * Replace these methods with Firestore/Supabase calls when scaling to multi-device cloud sync.
- */
+function defaultAdmins(): AdminAccount[] {
+  return [
+    {
+      email: PRIMARY_OWNER_EMAIL,
+      displayName: 'Ever New EV Owner',
+      role: 'owner',
+      active: true,
+      addedBy: PRIMARY_OWNER_EMAIL,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+  ];
+}
+
 export const appRepository = {
   loadDatabase(): AppDatabase {
     if (!isBrowser()) return buildSeedDatabase();
@@ -90,7 +102,7 @@ export const appRepository = {
         };
       }
       const normalized: AppDatabase = {
-        version: typeof parsed.version === 'number' ? parsed.version : 1,
+        version: typeof parsed.version === 'number' ? parsed.version : 3,
         vehicles: parsed.vehicles,
         trips: parsed.trips,
         bookings: parsed.bookings,
@@ -103,27 +115,89 @@ export const appRepository = {
     }
   },
 
-  loadAdminSession(): AdminSession | null {
+  // --- Local user session & demo directory ---
+
+  loadUserSession(): UserProfile | null {
     if (!isBrowser()) return null;
     try {
-      const raw = window.localStorage.getItem(ADMIN_SESSION_KEY);
+      const raw = window.localStorage.getItem(USER_SESSION_KEY);
       if (!raw) return null;
-      const parsed = JSON.parse(raw) as AdminSession;
-      if (parsed && typeof parsed.email === 'string') return parsed;
+      const parsed = JSON.parse(raw) as UserProfile;
+      if (parsed && typeof parsed.email === 'string' && typeof parsed.uid === 'string') {
+        return parsed;
+      }
       return null;
     } catch {
       return null;
     }
   },
 
-  saveAdminSession(session: AdminSession): void {
+  saveUserSession(profile: UserProfile): void {
     if (!isBrowser()) return;
-    window.localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
+    window.localStorage.setItem(USER_SESSION_KEY, JSON.stringify(profile));
   },
 
-  clearAdminSession(): void {
+  clearUserSession(): void {
     if (!isBrowser()) return;
-    window.localStorage.removeItem(ADMIN_SESSION_KEY);
+    window.localStorage.removeItem(USER_SESSION_KEY);
+  },
+
+  loadLocalUsers(): (UserProfile & { password?: string })[] {
+    if (!isBrowser()) return [];
+    try {
+      const raw = window.localStorage.getItem(USERS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveLocalUser(profile: UserProfile, password?: string): void {
+    if (!isBrowser()) return;
+    const list = this.loadLocalUsers();
+    const email = profile.email.trim().toLowerCase();
+    const idx = list.findIndex((u) => u.email.toLowerCase() === email);
+    const entry = {
+      ...profile,
+      email,
+      photoUrl: profile.photoUrl || DEFAULT_USER_AVATAR_URL,
+      ...(password ? { password } : {}),
+    };
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...entry };
+    } else {
+      list.push(entry);
+    }
+    window.localStorage.setItem(USERS_KEY, JSON.stringify(list));
+  },
+
+  // --- Admin accounts directory (local fallback) ---
+
+  loadAdmins(): AdminAccount[] {
+    if (!isBrowser()) return defaultAdmins();
+    try {
+      const raw = window.localStorage.getItem(ADMINS_KEY);
+      if (!raw) {
+        const seed = defaultAdmins();
+        window.localStorage.setItem(ADMINS_KEY, JSON.stringify(seed));
+        return seed;
+      }
+      const parsed = JSON.parse(raw) as AdminAccount[];
+      if (!Array.isArray(parsed) || parsed.length === 0) return defaultAdmins();
+      const hasOwner = parsed.some(
+        (a) => a.email.toLowerCase() === PRIMARY_OWNER_EMAIL
+      );
+      return hasOwner ? parsed : [...defaultAdmins(), ...parsed];
+    } catch {
+      return defaultAdmins();
+    }
+  },
+
+  saveAdmins(admins: AdminAccount[]): void {
+    if (!isBrowser()) return;
+    window.localStorage.setItem(ADMINS_KEY, JSON.stringify(admins));
   },
 
   loadLanguage(): 'my' | 'en' {

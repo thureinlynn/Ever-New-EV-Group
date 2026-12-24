@@ -5,22 +5,21 @@
   --font-sans: "Manrope", "Noto Sans Myanmar", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  /* Official Ever New EV Brand Livery Palette */
-  --color-ev-gold: #FFD302;
-  --color-ev-gold-hover: #F2C600;
-  --color-ev-red: #CD0006;
-  --color-ev-red-soft: #FEF2F2;
-  --color-ev-obsidian: #0B0F17;
-  --color-ev-carbon: #131926;
-  --color-ev-pearl: #F6F7F9;
+  /* Grab / Uber inspired clean Emerald & Slate Mobility Palette */
+  --color-ev-emerald: #059669;
+  --color-ev-emerald-hover: #047857;
+  --color-ev-emerald-soft: #ECFDF5;
+  --color-ev-slate: #0F172A;
+  --color-ev-surface: #FFFFFF;
+  --color-ev-canvas: #F7F8FA;
 }
 
 @layer base {
   html,
   body {
     font-family: var(--font-sans);
-    background-color: #F6F7F9;
-    color: #0B0F17;
+    background-color: #F7F8FA;
+    color: #0F172A;
     touch-action: pan-x pan-y;
     -webkit-text-size-adjust: 100%;
     overscroll-behavior-y: none;
@@ -88,15 +87,15 @@
 }
 
 .animate-sheet-up {
-  animation: sheetSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: sheetSlideUp 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-panel-in {
-  animation: panelFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: panelFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-backdrop-in {
-  animation: backdropFadeIn 0.18s ease-out forwards;
+  animation: backdropFadeIn 0.16s ease-out forwards;
 }
 
 .pb-safe {
@@ -105,11 +104,6 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-}
-
-/* Signature subtle livery stripe matching the Toyota bZ3X roofline */
-.ev-livery-stripe {
-  background: linear-gradient(90deg, #FFD302 0%, #FFD302 72%, #CD0006 72%, #CD0006 100%);
 }
 
 @media (prefers-reduced-motion: reduce) {
