@@ -1,0 +1,90 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isStaff() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/staffUsers/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staffUsers/$(request.auth.uid)).data.active == true;
+    }
+
+    function isOwner() {
+      return isStaff()
+        && get(/databases/$(database)/documents/staffUsers/$(request.auth.uid)).data.role == 'owner';
+    }
+
+    function isValidDate(d) {
+      return d is string && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTime(t) {
+      return t is string && t.matches('^\\d{2}:\\d{2}$');
+    }
+
+    function isValidRoute(r) {
+      return r in ['tgo-ygn', 'ygn-tgo'];
+    }
+
+    function isValidBookingCreate(data) {
+      return data.keys().hasAll([
+          'referenceCode', 'type', 'route', 'date', 'time',
+          'vehicleId', 'seatIds', 'passengerName', 'passengerPhone',
+          'pickupPoint', 'dropoffPoint', 'paymentMethod', 'totalFareMmk', 'status'
+        ])
+        && data.type in ['seat', 'charter']
+        && isValidRoute(data.route)
+        && isValidDate(data.date)
+        && isValidTime(data.time)
+        && data.seatIds is list
+        && data.seatIds.size() <= 8
+        && data.passengerName is string && data.passengerName.size() >= 1 && data.passengerName.size() <= 100
+        && data.passengerPhone is string && data.passengerPhone.size() >= 6 && data.passengerPhone.size() <= 40
+        && data.pickupPoint is string && data.pickupPoint.size() <= 160
+        && data.dropoffPoint is string && data.dropoffPoint.size() <= 160
+        && data.paymentMethod in ['KBZPay', 'WavePay', 'AYA Pay', 'Cash']
+        && data.totalFareMmk is number && data.totalFareMmk >= 1000
+        && data.status in ['Pending', 'Confirmed'];
+    }
+
+    // Public can browse active EV fleet cars; only staff/owners can modify.
+    match /vehicles/{vehicleId} {
+      allow read: if true;
+      allow create, update: if isStaff()
+        && request.resource.data.name is string
+        && request.resource.data.model is string
+        && request.resource.data.layout in ['5-seater', '7-seater']
+        && request.resource.data.charterPriceMmk is number;
+      allow delete: if isOwner();
+    }
+
+    // Public can browse published schedules; only staff can publish/edit/delete.
+    match /trips/{tripId} {
+      allow read: if true;
+      allow create, update, delete: if isStaff();
+    }
+
+    // Customers may submit validated bookings; reading full customer PII list,
+    // updating statuses, and cancellations are restricted to authenticated staff.
+    // Note: For strict double-booking prevention in production, route booking creation
+    // through a Cloud Function / Firestore transaction or public availability index.
+    match /bookings/{bookingId} {
+      allow create: if isValidBookingCreate(request.resource.data);
+      allow read, update: if isStaff();
+      allow delete: if isOwner();
+    }
+
+    // Staff directory managed strictly by owners; staff can read their own profile.
+    match /staffUsers/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isOwner());
+      allow write: if isOwner();
+    }
+
+    // Default deny for everything else.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "entities": {
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Registered Ever New EV fleet vehicle with photo URL stored in Firebase Storage",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 60 },
+        "model": { "type": "string", "maxLength": 100 },
+        "plateNumber": { "type": "string", "maxLength": 40 },
+        "layout": { "type": "string", "enum": ["5-seater", "7-seater"] },
+        "batteryRangeKm": { "type": "number", "minimum": 100, "maximum": 1200 },
+        "batteryNote": { "type": "string", "maxLength": 120 },
+        "charterPriceMmk": { "type": "number", "minimum": 10000 },
+        "photoUrl": { "type": "string", "maxLength": 1000 },
+        "color": { "type": "string", "maxLength": 40 },
+        "features": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 40 } },
+        "driverName": { "type": "string", "maxLength": 80 },
+        "driverPhone": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" }
+      },
+      "required": ["name", "model", "plateNumber", "layout", "charterPriceMmk", "active"]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "Company-published scheduled trip along the Taungoo ⇄ Yangon corridor",
+      "type": "object",
+      "properties": {
+        "vehicleId": { "type": "string", "maxLength": 80 },
+        "route": { "type": "string", "enum": ["tgo-ygn", "ygn-tgo"] },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "departureTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "etaDurationMinutes": { "type": "number", "minimum": 60, "maximum": 720 },
+        "pricing": {
+          "type": "object",
+          "properties": {
+            "front": { "type": "number", "minimum": 1000 },
+            "window": { "type": "number", "minimum": 1000 },
+            "middle": { "type": "number", "minimum": 1000 }
+          },
+          "required": ["front", "window", "middle"]
+        },
+        "lockedSeatIds": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 10 } },
+        "notes": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["vehicleId", "route", "date", "departureTime", "pricing"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Individual seat or whole-car charter reservation",
+      "type": "object",
+      "properties": {
+        "referenceCode": { "type": "string", "maxLength": 24 },
+        "type": { "type": "string", "enum": ["seat", "charter"] },
+        "route": { "type": "string", "enum": ["tgo-ygn", "ygn-tgo"] },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "time": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "tripId": { "type": "string", "maxLength": 80 },
+        "vehicleId": { "type": "string", "maxLength": 80 },
+        "seatIds": { "type": "array", "maxItems": 8, "items": { "type": "string", "maxLength": 10 } },
+        "passengerName": { "type": "string", "maxLength": 100 },
+        "passengerPhone": { "type": "string", "maxLength": 40 },
+        "pickupPoint": { "type": "string", "maxLength": 160 },
+        "dropoffPoint": { "type": "string", "maxLength": 160 },
+        "paymentMethod": { "type": "string", "enum": ["KBZPay", "WavePay", "AYA Pay", "Cash"] },
+        "paymentNote": { "type": "string", "maxLength": 160 },
+        "totalFareMmk": { "type": "number", "minimum": 1000 },
+        "status": { "type": "string", "enum": ["Pending", "Confirmed", "Picked Up", "Completed", "Cancelled"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["referenceCode", "type", "route", "date", "time", "vehicleId", "passengerName", "passengerPhone", "totalFareMmk", "status"]
+    },
+    "StaffUser": {
+      "title": "StaffUser",
+      "description": "Authorized dispatch staff role registry keyed by Firebase Auth UID",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["owner", "dispatcher", "driver"] },
+        "active": { "type": "boolean" }
+      },
+      "required": ["email", "role", "active"]
+    }
+  },
+  "firestore": {
+    "/vehicles/{vehicleId}": { "schema": { "$ref": "#/entities/Vehicle" }, "description": "Active EV taxi fleet registry" },
+    "/trips/{tripId}": { "schema": { "$ref": "#/entities/Trip" }, "description": "Scheduled Taungoo ⇄ Yangon trips" },
+    "/bookings/{bookingId}": { "schema": { "$ref": "#/entities/Booking" }, "description": "Customer seat and charter bookings" },
+    "/staffUsers/{uid}": { "schema": { "$ref": "#/entities/StaffUser" }, "description": "Authorized company staff RBAC documents" }
+  }
+}

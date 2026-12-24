@@ -1,0 +1,448 @@
+import type {
+  AvailabilityResult,
+  Booking,
+  DailyAnalytics,
+  Language,
+  RouteId,
+  SeatDefinition,
+  SeatLayoutType,
+  SeatPricing,
+  SeatVisualState,
+  Trip,
+} from '../types';
+
+export const CORRIDOR_DISTANCE_KM = 280;
+export const DEFAULT_TRIP_DURATION_MINUTES = 270; // 4h 30m EV Express
+export const VEHICLE_TURNAROUND_MINUTES = 300; // 5h conflict buffer for whole-car/trip overlap
+
+export function getSeatLayout(layout: SeatLayoutType): SeatDefinition[] {
+  if (layout === '5-seater') {
+    return [
+      {
+        id: 'F1',
+        code: 'A1',
+        row: 0,
+        col: 1,
+        tier: 'front',
+        labelEn: 'Front Co-pilot',
+        labelMy: 'ရှေ့ခန်း (ဘေးခုံ)',
+      },
+      {
+        id: 'R1',
+        code: 'B1',
+        row: 1,
+        col: 0,
+        tier: 'window',
+        labelEn: 'Rear Left Window',
+        labelMy: 'နောက်ဘယ် ပြတင်း',
+      },
+      {
+        id: 'R2',
+        code: 'B2',
+        row: 1,
+        col: 1,
+        tier: 'middle',
+        labelEn: 'Rear Middle',
+        labelMy: 'နောက်အလယ်ခုံ',
+      },
+      {
+        id: 'R3',
+        code: 'B3',
+        row: 1,
+        col: 2,
+        tier: 'window',
+        labelEn: 'Rear Right Window',
+        labelMy: 'နောက်ညာ ပြတင်း',
+      },
+    ];
+  }
+
+  // 7-seater layout (1 front co-pilot + 2 captain middle + 3 rear bench)
+  return [
+    {
+      id: 'F1',
+      code: 'A1',
+      row: 0,
+      col: 2,
+      tier: 'front',
+      labelEn: 'Front Co-pilot',
+      labelMy: 'ရှေ့ခန်း (ဘေးခုံ)',
+    },
+    {
+      id: 'M1',
+      code: 'B1',
+      row: 1,
+      col: 0,
+      tier: 'window',
+      labelEn: 'Mid Left Captain',
+      labelMy: 'အလယ်ဘယ် VIP',
+    },
+    {
+      id: 'M2',
+      code: 'B2',
+      row: 1,
+      col: 2,
+      tier: 'window',
+      labelEn: 'Mid Right Captain',
+      labelMy: 'အလယ်ညာ VIP',
+    },
+    {
+      id: 'R1',
+      code: 'C1',
+      row: 2,
+      col: 0,
+      tier: 'window',
+      labelEn: 'Rear Left Window',
+      labelMy: 'နောက်ဘယ် ပြတင်း',
+    },
+    {
+      id: 'R2',
+      code: 'C2',
+      row: 2,
+      col: 1,
+      tier: 'middle',
+      labelEn: 'Rear Center',
+      labelMy: 'နောက်အလယ်ခုံ',
+    },
+    {
+      id: 'R3',
+      code: 'C3',
+      row: 2,
+      col: 2,
+      tier: 'window',
+      labelEn: 'Rear Right Window',
+      labelMy: 'နောက်ညာ ပြတင်း',
+    },
+  ];
+}
+
+export function timeToMinutes(timeStr: string): number {
+  const parts = timeStr.split(':');
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (Number.isNaN(h) || Number.isNaN(m)) return 0;
+  return h * 60 + m;
+}
+
+export function minutesToTime(totalMinutes: number): string {
+  const normalized = ((totalMinutes % 1440) + 1440) % 1440;
+  const h = Math.floor(normalized / 60);
+  const m = normalized % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export function computeEtaTime(departureTime: string, durationMinutes: number): string {
+  return minutesToTime(timeToMinutes(departureTime) + durationMinutes);
+}
+
+export function formatTimeDisplay(timeStr: string): string {
+  const total = timeToMinutes(timeStr);
+  const h24 = Math.floor(total / 60) % 24;
+  const m = total % 60;
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${period}`;
+}
+
+export function formatMmk(amount: number): string {
+  return `${Math.round(amount).toLocaleString('en-US')} MMK`;
+}
+
+export function getRouteLabel(route: RouteId, lang: Language): string {
+  if (route === 'tgo-ygn') {
+    return lang === 'my' ? 'တောင်ငူ → ရန်ကုန်' : 'Taungoo → Yangon';
+  }
+  return lang === 'my' ? 'ရန်ကုန် → တောင်ငူ' : 'Yangon → Taungoo';
+}
+
+export function getRouteEndpoints(route: RouteId, lang: Language): {from: string; to: string} {
+  if (route === 'tgo-ygn') {
+    return {
+      from: lang === 'my' ? 'တောင်ငူ' : 'Taungoo',
+      to: lang === 'my' ? 'ရန်ကုန်' : 'Yangon',
+    };
+  }
+  return {
+    from: lang === 'my' ? 'ရန်ကုန်' : 'Yangon',
+    to: lang === 'my' ? 'တောင်ငူ' : 'Taungoo',
+  };
+}
+
+export function getBookedSeatIdsForTrip(tripId: string, bookings: Booking[]): string[] {
+  const booked = new Set<string>();
+  for (const booking of bookings) {
+    if (
+      booking.type === 'seat' &&
+      booking.tripId === tripId &&
+      booking.status !== 'Cancelled'
+    ) {
+      for (const seatId of booking.seatIds) {
+        booked.add(seatId);
+      }
+    }
+  }
+  return Array.from(booked);
+}
+
+export function getSeatState(
+  seatId: string,
+  trip: Trip,
+  bookings: Booking[],
+  selectedSeatIds: string[]
+): SeatVisualState {
+  if (selectedSeatIds.includes(seatId)) return 'selected';
+  const bookedIds = getBookedSeatIdsForTrip(trip.id, bookings);
+  if (bookedIds.includes(seatId)) return 'booked';
+  if (trip.lockedSeatIds.includes(seatId)) return 'locked';
+  return 'available';
+}
+
+export function getSeatPrice(seat: SeatDefinition, pricing: SeatPricing): number {
+  return pricing[seat.tier];
+}
+
+export function calculateSeatsTotal(
+  selectedSeatIds: string[],
+  layout: SeatLayoutType,
+  pricing: SeatPricing
+): number {
+  const defs = getSeatLayout(layout);
+  let sum = 0;
+  for (const seatId of selectedSeatIds) {
+    const def = defs.find((d) => d.id === seatId);
+    if (def) sum += pricing[def.tier];
+  }
+  return sum;
+}
+
+export function getLowestTripFare(pricing: SeatPricing): number {
+  return Math.min(pricing.front, pricing.window, pricing.middle);
+}
+
+export function getTripSeatCounts(
+  trip: Trip,
+  layout: SeatLayoutType,
+  bookings: Booking[]
+): {total: number; booked: number; locked: number; available: number} {
+  const defs = getSeatLayout(layout);
+  const bookedSet = new Set(getBookedSeatIdsForTrip(trip.id, bookings));
+  const lockedSet = new Set(trip.lockedSeatIds);
+  let booked = 0;
+  let locked = 0;
+  for (const seat of defs) {
+    if (bookedSet.has(seat.id)) booked += 1;
+    else if (lockedSet.has(seat.id)) locked += 1;
+  }
+  return {
+    total: defs.length,
+    booked,
+    locked,
+    available: Math.max(0, defs.length - booked - locked),
+  };
+}
+
+export function canBookSeats(
+  trip: Trip,
+  requestedSeatIds: string[],
+  bookings: Booking[],
+  layout: SeatLayoutType
+): {ok: boolean; reason?: string} {
+  if (requestedSeatIds.length === 0) {
+    return {ok: false, reason: 'Please select at least one seat.'};
+  }
+  const defs = getSeatLayout(layout);
+  const validIds = new Set(defs.map((d) => d.id));
+  const bookedIds = new Set(getBookedSeatIdsForTrip(trip.id, bookings));
+  const lockedIds = new Set(trip.lockedSeatIds);
+
+  for (const id of requestedSeatIds) {
+    if (!validIds.has(id)) {
+      return {ok: false, reason: `Seat ${id} does not exist on this vehicle.`};
+    }
+    if (bookedIds.has(id)) {
+      return {ok: false, reason: `Seat ${id} has already been booked.`};
+    }
+    if (lockedIds.has(id)) {
+      return {ok: false, reason: `Seat ${id} is currently locked by dispatch.`};
+    }
+  }
+  return {ok: true};
+}
+
+export function timesOverlap(
+  timeA: string,
+  timeB: string,
+  bufferMinutes: number = VEHICLE_TURNAROUND_MINUTES
+): boolean {
+  const a = timeToMinutes(timeA);
+  const b = timeToMinutes(timeB);
+  return Math.abs(a - b) < bufferMinutes;
+}
+
+/**
+ * Strict Availability Engine for Whole-Car Charter:
+ * Marks a vehicle unavailable if it has:
+ * 1) an active (non-cancelled) whole-car charter overlapping within turnaround buffer
+ * 2) OR a published scheduled shared trip overlapping within turnaround buffer
+ */
+export function checkVehicleCharterAvailability(
+  vehicleId: string,
+  date: string,
+  time: string,
+  trips: Trip[],
+  bookings: Booking[],
+  bufferMinutes: number = VEHICLE_TURNAROUND_MINUTES
+): AvailabilityResult {
+  // 1. Check active whole-car charters
+  for (const booking of bookings) {
+    if (
+      booking.type === 'charter' &&
+      booking.status !== 'Cancelled' &&
+      booking.vehicleId === vehicleId &&
+      booking.date === date &&
+      timesOverlap(booking.time, time, bufferMinutes)
+    ) {
+      return {
+        available: false,
+        conflict: {
+          kind: 'charter',
+          referenceId: booking.referenceCode,
+          label: `Booked charter (${formatTimeDisplay(booking.time)})`,
+          date: booking.date,
+          time: booking.time,
+          route: booking.route,
+        },
+      };
+    }
+  }
+
+  // 2. Check published scheduled shared trips
+  for (const trip of trips) {
+    if (
+      trip.vehicleId === vehicleId &&
+      trip.date === date &&
+      timesOverlap(trip.departureTime, time, bufferMinutes)
+    ) {
+      return {
+        available: false,
+        conflict: {
+          kind: 'trip',
+          referenceId: trip.id,
+          label: `Scheduled trip (${formatTimeDisplay(trip.departureTime)})`,
+          date: trip.date,
+          time: trip.departureTime,
+          route: trip.route,
+        },
+      };
+    }
+  }
+
+  return {available: true};
+}
+
+/**
+ * Admin Trip Scheduler conflict check (optionally excluding the trip being edited).
+ */
+export function checkTripScheduleConflict(
+  vehicleId: string,
+  date: string,
+  departureTime: string,
+  trips: Trip[],
+  bookings: Booking[],
+  excludeTripId?: string
+): AvailabilityResult {
+  const filteredTrips = excludeTripId
+    ? trips.filter((t) => t.id !== excludeTripId)
+    : trips;
+  return checkVehicleCharterAvailability(
+    vehicleId,
+    date,
+    departureTime,
+    filteredTrips,
+    bookings
+  );
+}
+
+export function computeDailyAnalytics(
+  date: string,
+  trips: Trip[],
+  bookings: Booking[],
+  vehicleLayouts: Record<string, SeatLayoutType>
+): DailyAnalytics {
+  const todaysTrips = trips.filter((t) => t.date === date);
+  const todaysActiveBookings = bookings.filter(
+    (b) => b.date === date && b.status !== 'Cancelled'
+  );
+
+  let totalSeatCapacity = 0;
+  for (const trip of todaysTrips) {
+    const layout = vehicleLayouts[trip.vehicleId] ?? '5-seater';
+    totalSeatCapacity += getSeatLayout(layout).length;
+  }
+
+  let seatsSold = 0;
+  let chartersCount = 0;
+  let estimatedRevenueMmk = 0;
+  let pendingCount = 0;
+
+  for (const booking of todaysActiveBookings) {
+    estimatedRevenueMmk += booking.totalFareMmk;
+    if (booking.status === 'Pending') pendingCount += 1;
+    if (booking.type === 'seat') {
+      seatsSold += booking.seatIds.length;
+    } else {
+      chartersCount += 1;
+    }
+  }
+
+  const occupancyRate =
+    totalSeatCapacity > 0
+      ? Math.min(100, Math.round((seatsSold / totalSeatCapacity) * 100))
+      : 0;
+
+  return {
+    seatsSold,
+    totalSeatCapacity,
+    chartersCount,
+    occupancyRate,
+    estimatedRevenueMmk,
+    pendingCount,
+    activeTripsCount: todaysTrips.length,
+  };
+}
+
+export function generateReferenceCode(prefix: 'EVS' | 'EVC'): string {
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `${prefix}-${rand}`;
+}
+
+export function toLocalDateString(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function addDays(dateStr: string, offset: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + offset);
+  return toLocalDateString(dt);
+}
+
+export function getDateChipInfo(dateStr: string, lang: Language): {
+  weekday: string;
+  dayNum: string;
+  monthShort: string;
+} {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const weekdayEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dt.getDay()];
+  const weekdayMy = ['တနင်္ဂနွေ', 'တနင်္လာ', 'အင်္ဂါ', 'ဗုဒ္ဓဟူး', 'ကြာသပတေး', 'သောကြာ', 'စနေ'][dt.getDay()];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return {
+    weekday: lang === 'my' ? weekdayMy : weekdayEn,
+    dayNum: String(d),
+    monthShort: months[dt.getMonth()],
+  };
+}

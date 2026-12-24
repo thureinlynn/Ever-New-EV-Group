@@ -1,0 +1,6 @@
+{
+  "name": "Ever New EV Group",
+  "description": "Electric Vehicle (EV) taxi seat booking and whole-car charter between Taungoo and Yangon, Myanmar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
