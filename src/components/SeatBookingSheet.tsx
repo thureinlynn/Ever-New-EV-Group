@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
   BatteryCharging,
   Clock,
+  Loader2,
   X,
 } from 'lucide-react';
 import type {
@@ -46,7 +48,7 @@ interface SeatBookingSheetProps {
     dropoffPoint: string;
     paymentMethod: PaymentMethod;
     paymentNote: string;
-  }) => { ok: boolean; error?: string };
+  }) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
 }
 
 type MobileStep = 'seats' | 'details';
@@ -74,6 +76,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('KBZPay');
   const [paymentNote, setPaymentNote] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     setSelectedSeatIds([]);
@@ -136,8 +139,9 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
     setMobileStep('details');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg('');
 
     if (!currentUser && onRequireAuth) {
@@ -161,6 +165,15 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
       return;
     }
 
+    if (passengerPhone.trim().length < 6) {
+      setErrorMsg(
+        lang === 'my'
+          ? 'ဖုန်းနံပါတ် အနည်းဆုံး ၆ လုံး ထည့်သွင်းပါ။'
+          : 'Please enter a valid phone number (at least 6 digits).'
+      );
+      return;
+    }
+
     const validation = canBookSeats(trip, selectedSeatIds, bookings, vehicle.layout);
     if (!validation.ok) {
       setErrorMsg(validation.reason ?? t.bookSeat.fillRequiredError);
@@ -168,34 +181,39 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
       return;
     }
 
-    const res = onConfirmBooking({
-      trip,
-      seatIds: selectedSeatIds,
-      passengerName: passengerName.trim(),
-      passengerPhone: passengerPhone.trim(),
-      pickupPoint: pickupPoint.trim(),
-      dropoffPoint: dropoffPoint.trim(),
-      paymentMethod,
-      paymentNote: paymentNote.trim(),
-    });
+    setSubmitting(true);
+    try {
+      const res = await onConfirmBooking({
+        trip,
+        seatIds: selectedSeatIds,
+        passengerName: passengerName.trim(),
+        passengerPhone: passengerPhone.trim(),
+        pickupPoint: pickupPoint.trim(),
+        dropoffPoint: dropoffPoint.trim(),
+        paymentMethod,
+        paymentNote: paymentNote.trim(),
+      });
 
-    if (!res.ok) {
-      setErrorMsg(res.error ?? t.bookSeat.fillRequiredError);
-      return;
+      if (!res.ok) {
+        setErrorMsg(res.error ?? t.bookSeat.fillRequiredError);
+        return;
+      }
+
+      setSelectedSeatIds([]);
+      setMobileStep('seats');
+      setPassengerName('');
+      setPassengerPhone('');
+      setPaymentNote('');
+    } finally {
+      setSubmitting(false);
     }
-
-    setSelectedSeatIds([]);
-    setMobileStep('seats');
-    setPassengerName('');
-    setPassengerPhone('');
-    setPaymentNote('');
   };
 
   const showSeats = inline || mobileStep === 'seats';
   const showDetails = inline || mobileStep === 'details';
 
   const summaryBlock = (
-    <div className="rounded-2xl bg-slate-900 text-white px-3.5 py-3 flex items-center justify-between gap-3">
+    <div className="rounded-2xl bg-[#1E2538] text-white px-3.5 py-3 flex items-center justify-between gap-3">
       <div className="min-w-0">
         <p className="text-[11px] font-medium text-slate-400">
           {t.bookSeat.selectedSeats}
@@ -214,7 +232,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
         <p className="text-[11px] font-medium text-slate-400">
           {t.bookSeat.totalFare}
         </p>
-        <p className="font-mono text-base font-extrabold text-emerald-400 tabular-nums whitespace-nowrap">
+        <p className="font-mono text-base font-extrabold text-[#FFCE00] tabular-nums whitespace-nowrap">
           {formatMmk(totalFare)}
         </p>
       </div>
@@ -224,18 +242,18 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
   const formFields = (
     <div className="space-y-3">
       {!inline && (
-        <div className="flex items-center justify-between rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-3 py-2 text-xs">
+        <div className="flex items-center justify-between rounded-xl bg-[#FFF6CC] dark:bg-yellow-950/30 border border-[#FFCE00] dark:border-yellow-700/70 px-3 py-2 text-xs">
           <div className="min-w-0">
-            <span className="font-bold text-emerald-900 dark:text-emerald-200">{selectedCodesLabel}</span>
-            <span className="mx-1.5 text-emerald-400">·</span>
-            <span className="font-mono font-extrabold text-emerald-900 dark:text-emerald-200 tabular-nums">
+            <span className="font-extrabold text-[#1E2538] dark:text-[#FFCE00]">{selectedCodesLabel}</span>
+            <span className="mx-1.5 text-slate-400">·</span>
+            <span className="font-mono font-extrabold text-[#1E2538] dark:text-white tabular-nums">
               {formatMmk(totalFare)}
             </span>
           </div>
           <button
             type="button"
             onClick={() => setMobileStep('seats')}
-            className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 px-2.5 py-1 font-bold text-emerald-800 dark:text-emerald-300 shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1 font-bold text-[#1E2538] dark:text-[#FFCE00] shrink-0 cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {lang === 'my' ? 'ခုံပြင်ရန်' : 'Change'}
@@ -261,7 +279,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
             value={passengerName}
             onChange={(e) => setPassengerName(e.target.value)}
             placeholder={lang === 'my' ? 'ဥပမာ - ကိုမင်းထက်' : 'e.g. Ko Min Htet'}
-            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-slate-900 dark:text-slate-100 focus:border-emerald-600 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50 transition-colors"
+            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-slate-900 dark:text-slate-100 focus:border-[#FFCE00] focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/30 transition-colors"
           />
         </div>
 
@@ -278,7 +296,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
             value={passengerPhone}
             onChange={(e) => setPassengerPhone(e.target.value)}
             placeholder="09-xxxxxxxxx"
-            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-slate-900 dark:text-slate-100 focus:border-emerald-600 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50 tabular-nums transition-colors"
+            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-slate-900 dark:text-slate-100 focus:border-[#FFCE00] focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/30 tabular-nums transition-colors"
           />
         </div>
       </div>
@@ -296,7 +314,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
             type="text"
             value={pickupPoint}
             onChange={(e) => setPickupPoint(e.target.value)}
-            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-slate-900 dark:text-slate-100 focus:border-emerald-600 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50 transition-colors"
+            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-slate-900 dark:text-slate-100 focus:border-[#FFCE00] focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/30 transition-colors"
           />
         </div>
         <div>
@@ -311,7 +329,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
             type="text"
             value={dropoffPoint}
             onChange={(e) => setDropoffPoint(e.target.value)}
-            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-slate-900 dark:text-slate-100 focus:border-emerald-600 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50 transition-colors"
+            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-slate-900 dark:text-slate-100 focus:border-[#FFCE00] focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/30 transition-colors"
           />
         </div>
       </div>
@@ -328,7 +346,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
               onClick={() => setPaymentMethod(pm)}
               className={`min-h-[38px] rounded-xl border text-[11px] sm:text-xs font-bold interactive-press cursor-pointer whitespace-nowrap px-1 ${
                 paymentMethod === pm
-                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  ? 'bg-[#1E2538] dark:bg-[#FFCE00] text-white dark:text-[#1E2538] border-[#1E2538] dark:border-[#FFCE00]'
                   : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
               }`}
             >
@@ -351,7 +369,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
           value={paymentNote}
           onChange={(e) => setPaymentNote(e.target.value)}
           placeholder={lang === 'my' ? 'ငွေလွှဲနံပါတ် သို့မဟုတ် မှတ်ချက်' : 'Transaction ref or note'}
-          className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-slate-900 dark:text-slate-100 focus:border-emerald-600 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50 transition-colors"
+          className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-slate-900 dark:text-slate-100 focus:border-[#FFCE00] focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/30 transition-colors"
         />
       </div>
     </div>
@@ -361,21 +379,21 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
     <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0">
       <div className="px-4 sm:px-5 py-3 sm:py-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] sm:text-xs font-bold text-emerald-700 dark:text-emerald-400 truncate">
+          <p className="text-[11px] sm:text-xs font-bold text-[#D97706] dark:text-[#FFCE00] truncate">
             {getRouteLabel(trip.route, lang)} · {trip.date}
           </p>
-          <h3 className="font-display text-base sm:text-lg font-extrabold text-slate-900 dark:text-white mt-0.5 truncate">
+          <h3 className="font-display text-base sm:text-lg font-extrabold text-[#1E2538] dark:text-white mt-0.5 truncate">
             {vehicle.model}
           </h3>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums">
             <span className="inline-flex items-center gap-1 whitespace-nowrap">
-              <Clock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <Clock className="h-3.5 w-3.5 text-[#F59E0B] dark:text-[#FFCE00]" />
               {formatTimeDisplay(trip.departureTime)} →{' '}
               {formatTimeDisplay(computeEtaTime(trip.departureTime, trip.etaDurationMinutes))}
             </span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
             <span className="inline-flex items-center gap-1 whitespace-nowrap">
-              <BatteryCharging className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <BatteryCharging className="h-3.5 w-3.5 text-[#F59E0B] dark:text-[#FFCE00]" />
               {vehicle.batteryRangeKm} km
             </span>
           </div>
@@ -397,10 +415,10 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
           <button
             type="button"
             onClick={() => setMobileStep('seats')}
-            className={`min-h-[34px] rounded-xl text-xs font-bold interactive-press cursor-pointer whitespace-nowrap px-2 ${
+            className={`min-h-[34px] rounded-xl text-xs font-extrabold interactive-press cursor-pointer whitespace-nowrap px-2 ${
               mobileStep === 'seats'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                ? 'bg-[#FFCE00] text-[#1E2538]'
+                : 'bg-[#F5F6FA] dark:bg-slate-800 text-slate-600 dark:text-slate-300'
             }`}
           >
             1. {lang === 'my' ? 'ထိုင်ခုံရွေး' : 'Pick Seat'}
@@ -408,10 +426,10 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
           <button
             type="button"
             onClick={handleContinueToDetails}
-            className={`min-h-[34px] rounded-xl text-xs font-bold interactive-press cursor-pointer whitespace-nowrap px-2 ${
+            className={`min-h-[34px] rounded-xl text-xs font-extrabold interactive-press cursor-pointer whitespace-nowrap px-2 ${
               mobileStep === 'details'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                ? 'bg-[#FFCE00] text-[#1E2538]'
+                : 'bg-[#F5F6FA] dark:bg-slate-800 text-slate-600 dark:text-slate-300'
             }`}
           >
             2. {lang === 'my' ? 'အချက်အလက်' : 'Details'}
@@ -448,19 +466,19 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
         )}
 
         {showDetails && formFields}
+      </div>
 
+      <div className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 sm:px-5 py-3 pb-safe space-y-2.5">
         {errorMsg && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 px-3.5 py-2.5 text-xs font-semibold text-red-700 dark:text-red-300"
+            className="flex items-start gap-2 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-300"
           >
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{errorMsg}</span>
           </div>
         )}
-      </div>
 
-      <div className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 sm:px-5 py-3 pb-safe space-y-2.5">
         {!inline && mobileStep === 'seats' && (
           <>
             <div className="flex items-center justify-between gap-2 text-xs">
@@ -476,7 +494,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
             <button
               type="button"
               onClick={handleContinueToDetails}
-              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold interactive-press shadow-sm cursor-pointer"
+              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] text-sm font-extrabold interactive-press shadow-sm cursor-pointer"
             >
               <span>
                 {lang === 'my' ? 'ဆက်သွားမည်' : 'Continue to Details'}
@@ -490,10 +508,17 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
         {(inline || mobileStep === 'details') && (
           <button
             type="submit"
-            className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold interactive-press shadow-sm cursor-pointer"
+            disabled={submitting}
+            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-65 text-[#1E2538] text-sm font-extrabold interactive-press shadow-sm cursor-pointer"
           >
-            {t.bookSeat.confirmBookingBtn}
-            {totalFare > 0 ? ` · ${formatMmk(totalFare)}` : ''}
+            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+            <span>
+              {submitting
+                ? lang === 'my'
+                  ? 'သိမ်းဆည်းနေသည်...'
+                  : 'Booking...'
+                : `${t.bookSeat.confirmBookingBtn}${totalFare > 0 ? ` · ${formatMmk(totalFare)}` : ''}`}
+            </span>
           </button>
         )}
       </div>
@@ -509,9 +534,11 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
     );
   }
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 dark:bg-slate-950/70 backdrop-blur-xs animate-backdrop-in"
+      className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/55 dark:bg-slate-950/75 backdrop-blur-xs animate-backdrop-in"
       role="dialog"
       aria-modal="true"
       aria-label={t.bookSeat.seatMapTitle}
@@ -521,6 +548,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
         {headerBlock}
         {formBody}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

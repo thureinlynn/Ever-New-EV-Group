@@ -47,6 +47,7 @@ service cloud.firestore {
         && data.pickup is string && data.pickup.size() <= 160
         && data.dropoff is string && data.dropoff.size() <= 160
         && data.paymentMethod in ['KBZPay', 'WavePay', 'AYA Pay', 'Cash']
+        && (!('paymentStatus' in data) || data.paymentStatus == 'unpaid' || (data.paymentStatus == 'paid' && isAdmin()))
         && data.totalFareMmk is number && data.totalFareMmk >= 1000
         && data.status in ['Pending', 'Confirmed'];
     }
@@ -96,6 +97,17 @@ service cloud.firestore {
       allow create, update: if isAdmin()
         && (adminEmail != 'evernewev.app@gmail.com' || isPrimaryOwner());
       allow delete: if isAdmin() && adminEmail != 'evernewev.app@gmail.com';
+    }
+
+    // Admin ERP operating expenses & petty cash ledger.
+    match /expenses/{expenseId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasAll(['date', 'category', 'description', 'amountMmk', 'paymentMethod'])
+        && isValidDate(request.resource.data.date)
+        && request.resource.data.category in ['Charging', 'Driver', 'Toll', 'Maintenance', 'Gate', 'Other']
+        && request.resource.data.amountMmk is number && request.resource.data.amountMmk > 0
+        && request.resource.data.paymentMethod in ['KBZPay', 'WavePay', 'AYA Pay', 'Cash'];
     }
 
     match /{document=**} {

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ImagePlus, Loader2, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import type { Language, SeatLayoutType, Vehicle } from '../types';
 import type { TranslationStrings } from '../i18n/translations';
@@ -12,12 +13,17 @@ import {
 import { EV_VISUALS, REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
 import { VehicleCardImage } from './VehicleCardImage';
 
+export interface AdminMutationResult {
+  ok: boolean;
+  error?: string;
+}
+
 interface AdminFleetPanelProps {
   vehicles: Vehicle[];
   lang: Language;
   t: TranslationStrings;
-  onAddVehicle: (vehicle: Vehicle) => void;
-  onUpdateVehicle: (vehicle: Vehicle) => void;
+  onAddVehicle: (vehicle: Vehicle) => Promise<AdminMutationResult>;
+  onUpdateVehicle: (vehicle: Vehicle) => Promise<AdminMutationResult>;
   onRequestDeleteVehicle: (vehicle: Vehicle) => void;
 }
 
@@ -38,6 +44,9 @@ const emptyDraft = (): Omit<Vehicle, 'id'> => ({
   active: true,
 });
 
+const INPUT_CLASS =
+  'w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-[#E5B800] focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/40';
+
 export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
   vehicles,
   lang,
@@ -52,6 +61,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
   const [featuresText, setFeaturesText] = useState('Fast Charge, Rear AC, USB-C');
   const [formError, setFormError] = useState('');
   const [compressing, setCompressing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
   const openAdd = () => {
@@ -61,6 +71,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
     setFeaturesText(fresh.features.join(', '));
     setFormError('');
     setCompressing(false);
+    setSaving(false);
     setModalOpen(true);
   };
 
@@ -71,6 +82,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
     setFeaturesText(v.features.join(', '));
     setFormError('');
     setCompressing(false);
+    setSaving(false);
     setModalOpen(true);
   };
 
@@ -106,7 +118,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
     if (file) void processPhotoFile(file);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
     if (!draft.name.trim() || !draft.model.trim() || !draft.plateNumber.trim()) {
@@ -141,12 +153,24 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
         .filter(Boolean),
     };
 
-    if (editingId) {
-      onUpdateVehicle(vehiclePayload);
-    } else {
-      onAddVehicle(vehiclePayload);
+    setSaving(true);
+    try {
+      const res = editingId
+        ? await onUpdateVehicle(vehiclePayload)
+        : await onAddVehicle(vehiclePayload);
+      if (!res.ok) {
+        setFormError(
+          res.error ??
+            (lang === 'my'
+              ? 'Firestore သို့ သိမ်းဆည်း၍ မရပါ။ ထပ်မံကြိုးစားပါ။'
+              : 'Could not save car to Firestore. Please try again.')
+        );
+        return;
+      }
+      setModalOpen(false);
+    } finally {
+      setSaving(false);
     }
-    setModalOpen(false);
   };
 
   const previewSrc = draft.photoUrl || draft.photoDataUrl || '';
@@ -163,7 +187,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
         <button
           type="button"
           onClick={openAdd}
-          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs sm:text-sm font-bold text-white transition-colors cursor-pointer whitespace-nowrap interactive-press"
+          className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] px-4 py-2 text-xs sm:text-sm font-extrabold text-[#1E2538] shadow-sm transition-colors cursor-pointer whitespace-nowrap interactive-press"
         >
           <Plus className="h-4 w-4" />
           {t.admin.addVehicleBtn}
@@ -174,7 +198,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
         {vehicles.map((vehicle) => (
           <div
             key={vehicle.id}
-            className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden flex flex-col sm:flex-row hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
+            className="rounded-3xl bg-white dark:bg-[#131B2E] border border-slate-100 dark:border-slate-800 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.08)] overflow-hidden flex flex-col sm:flex-row hover:border-[#FFCE00] dark:hover:border-[#FFCE00]/60 transition-colors"
           >
             <div className="sm:w-44 h-36 sm:h-auto bg-white dark:bg-slate-800 border-b sm:border-b-0 sm:border-r border-slate-100 dark:border-slate-800 shrink-0">
               <VehicleCardImage
@@ -195,7 +219,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                       {vehicle.model}
                     </h3>
                   </div>
-                  <span className="text-[11px] font-bold rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 shrink-0">
+                  <span className="text-[11px] font-extrabold rounded-md bg-[#FFD302] text-slate-950 px-2 py-0.5 shrink-0">
                     {vehicle.layout}
                   </span>
                 </div>
@@ -230,14 +254,17 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
         ))}
       </div>
 
-      {/* Add/Edit Vehicle Modal */}
-      {modalOpen && (
+      {/* Add/Edit Vehicle Modal (portaled to body so transforms never clip it on mobile) */}
+      {modalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 dark:bg-slate-950/70 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
+          className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-slate-900/55 dark:bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden animate-sheet-up sm:animate-panel-in pb-safe">
+          <div className="w-full max-w-lg max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131B2E] shadow-2xl border border-slate-100 dark:border-slate-800 flex flex-col overflow-hidden animate-sheet-up sm:animate-panel-in pb-safe">
+            <div className="h-2 w-full bg-[#FFCE00] shrink-0" />
             <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-5 py-4 flex items-center justify-between shrink-0">
               <h3 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
                 {editingId ? t.common.edit : t.admin.addVehicleBtn}
@@ -271,7 +298,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                         photoDataUrl: undefined,
                       }))
                     }
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-[#FFD302] cursor-pointer"
                   >
                     <RotateCcw className="h-3 w-3" />
                     {lang === 'my' ? 'မူလပုံ' : 'Default EV'}
@@ -287,8 +314,8 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                   onDrop={handleDrop}
                   className={`relative block rounded-xl border-2 border-dashed bg-white dark:bg-slate-900 overflow-hidden cursor-pointer transition-colors ${
                     isDragging
-                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40'
-                      : 'border-slate-300 dark:border-slate-600 hover:border-emerald-500'
+                      ? 'border-red-500 bg-red-50 dark:bg-red-950/30'
+                      : 'border-slate-300 dark:border-slate-600 hover:border-red-500 dark:hover:border-[#FFD302]'
                   }`}
                 >
                   <div className="aspect-[16/9] w-full">
@@ -299,15 +326,15 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                       className="h-full w-full"
                     />
                   </div>
-                  <div className="absolute inset-x-0 bottom-0 bg-slate-900/75 backdrop-blur-xs text-white px-3 py-2 flex items-center justify-center gap-2 text-xs font-bold">
+                  <div className="absolute inset-x-0 bottom-0 bg-slate-900/80 backdrop-blur-xs text-white px-3 py-2 flex items-center justify-center gap-2 text-xs font-bold">
                     {compressing ? (
                       <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFD302]" />
                         <span>{lang === 'my' ? 'ပုံချုံ့နေသည်...' : 'Compressing image...'}</span>
                       </>
                     ) : (
                       <>
-                        <ImagePlus className="h-3.5 w-3.5 text-emerald-400" />
+                        <ImagePlus className="h-3.5 w-3.5 text-[#FFD302]" />
                         <span>
                           {lang === 'my'
                             ? 'ဓာတ်ပုံရွေးရန် (အလိုအလျောက် ချုံ့သိမ်းမည်)'
@@ -341,11 +368,11 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                       ? 'https://... ကားဓာတ်ပုံ URL ထည့်ပါ (Optional)'
                       : 'Or paste HTTPS image URL (recommended)'
                   }
-                  className="w-full min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 text-xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                  className="w-full min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 text-xs focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
                 />
 
                 {dataUrlSizeKb && (
-                  <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  <p className="text-[11px] font-semibold text-amber-800 dark:text-[#FFD302]">
                     {lang === 'my'
                       ? `Firestore Spark အတွက် ချုံ့ပြီးသားပုံ: ${dataUrlSizeKb}`
                       : `Compressed photo ready for Firestore: ${dataUrlSizeKb} (limit 250 KB)`}
@@ -364,7 +391,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     value={draft.name}
                     onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
                     placeholder="Ever New 05"
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                    className={INPUT_CLASS}
                   />
                 </div>
                 <div>
@@ -377,7 +404,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     value={draft.plateNumber}
                     onChange={(e) => setDraft((d) => ({ ...d, plateNumber: e.target.value }))}
                     placeholder="6W-7741 (YGN)"
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                    className={INPUT_CLASS}
                   />
                 </div>
               </div>
@@ -392,7 +419,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                   value={draft.model}
                   onChange={(e) => setDraft((d) => ({ ...d, model: e.target.value }))}
                   placeholder="Toyota bZ3X EV SUV"
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                  className={INPUT_CLASS}
                 />
               </div>
 
@@ -407,7 +434,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     onChange={(e) =>
                       setDraft((d) => ({ ...d, layout: e.target.value as SeatLayoutType }))
                     }
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 focus:bg-white dark:focus:bg-slate-900 focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
                   >
                     <option value="5-seater">5-seater</option>
                     <option value="7-seater">7-seater</option>
@@ -426,7 +453,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     onChange={(e) =>
                       setDraft((d) => ({ ...d, batteryRangeKm: Number(e.target.value) }))
                     }
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                    className={`${INPUT_CLASS} tabular-nums`}
                   />
                 </div>
                 <div>
@@ -442,7 +469,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     onChange={(e) =>
                       setDraft((d) => ({ ...d, charterPriceMmk: Number(e.target.value) }))
                     }
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                    className={`${INPUT_CLASS} tabular-nums`}
                   />
                 </div>
               </div>
@@ -458,7 +485,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     value={draft.driverName}
                     onChange={(e) => setDraft((d) => ({ ...d, driverName: e.target.value }))}
                     placeholder="Ko Tun Tun"
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                    className={INPUT_CLASS}
                   />
                 </div>
                 <div>
@@ -471,7 +498,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                     value={draft.driverPhone}
                     onChange={(e) => setDraft((d) => ({ ...d, driverPhone: e.target.value }))}
                     placeholder="09-xxxxxxxxx"
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                    className={`${INPUT_CLASS} tabular-nums`}
                   />
                 </div>
               </div>
@@ -485,7 +512,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                   type="text"
                   value={draft.batteryNote}
                   onChange={(e) => setDraft((d) => ({ ...d, batteryNote: e.target.value }))}
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                  className={INPUT_CLASS}
                 />
               </div>
 
@@ -498,26 +525,35 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                   type="text"
                   value={featuresText}
                   onChange={(e) => setFeaturesText(e.target.value)}
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                  className={INPUT_CLASS}
                 />
               </div>
 
               {formError && (
-                <p className="text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/70 rounded-xl px-3 py-2">
+                <p
+                  role="alert"
+                  className="text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/70 rounded-xl px-3 py-2"
+                >
                   {formError}
                 </p>
               )}
 
               <button
                 type="submit"
-                disabled={compressing}
-                className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold cursor-pointer transition-colors interactive-press"
+                disabled={compressing || saving}
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-60 text-[#1E2538] text-sm font-extrabold shadow-sm cursor-pointer transition-colors interactive-press"
               >
-                {t.common.save}
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                {saving
+                  ? lang === 'my'
+                    ? 'သိမ်းဆည်းနေသည်...'
+                    : 'Saving...'
+                  : t.common.save}
               </button>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

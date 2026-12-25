@@ -1,6 +1,7 @@
 import type {
   AvailabilityResult,
   Booking,
+  CarConflictSlot,
   DailyAnalytics,
   Language,
   RouteId,
@@ -9,6 +10,7 @@ import type {
   SeatPricing,
   SeatVisualState,
   Trip,
+  Vehicle,
 } from '../types';
 
 export const CORRIDOR_DISTANCE_KM = 280;
@@ -245,6 +247,69 @@ export function getTripSeatCounts(
   };
 }
 
+export interface TripSeatManifestEntry {
+  seat: SeatDefinition;
+  state: 'available' | 'booked' | 'locked';
+  price: number;
+  booking?: Booking;
+}
+
+export function getSeatPassengerBooking(
+  tripId: string,
+  seatId: string,
+  bookings: Booking[]
+): Booking | undefined {
+  return bookings.find(
+    (b) =>
+      b.type === 'seat' &&
+      b.tripId === tripId &&
+      b.status !== 'Cancelled' &&
+      b.seatIds.includes(seatId)
+  );
+}
+
+export function getTripSeatManifest(
+  trip: Trip,
+  layout: SeatLayoutType,
+  bookings: Booking[]
+): TripSeatManifestEntry[] {
+  const defs = getSeatLayout(layout);
+  const bookedSet = new Set(getBookedSeatIdsForTrip(trip.id, bookings, trip.bookedSeatIds));
+  const lockedSet = new Set(trip.lockedSeatIds);
+
+  return defs.map((seat) => {
+    const booking = getSeatPassengerBooking(trip.id, seat.id, bookings);
+    const isBooked = bookedSet.has(seat.id) || !!booking;
+    const state: 'available' | 'booked' | 'locked' = isBooked
+      ? 'booked'
+      : lockedSet.has(seat.id)
+        ? 'locked'
+        : 'available';
+    return {
+      seat,
+      state,
+      price: getSeatPrice(seat, trip.pricing),
+      booking,
+    };
+  });
+}
+
+export function toggleSeatLockIds(
+  currentLocked: string[],
+  seatIds: string[],
+  action: 'lock' | 'unlock'
+): string[] {
+  const set = new Set(currentLocked);
+  for (const id of seatIds) {
+    if (action === 'lock') {
+      set.add(id);
+    } else {
+      set.delete(id);
+    }
+  }
+  return Array.from(set);
+}
+
 export function canBookSeats(
   trip: Trip,
   requestedSeatIds: string[],
@@ -297,11 +362,12 @@ export function checkVehicleCharterAvailability(
   bookings: Booking[],
   bufferMinutes: number = VEHICLE_TURNAROUND_MINUTES
 ): AvailabilityResult {
-  // 1. Check active whole-car charters
+  // 1. Check active whole-car charters (Pending / Confirmed / Picked Up)
   for (const booking of bookings) {
     if (
       booking.type === 'charter' &&
       booking.status !== 'Cancelled' &&
+      booking.status !== 'Completed' &&
       booking.vehicleId === vehicleId &&
       booking.date === date &&
       timesOverlap(booking.time, time, bufferMinutes)
@@ -320,9 +386,10 @@ export function checkVehicleCharterAvailability(
     }
   }
 
-  // 2. Check published scheduled shared trips
+  // 2. Check active published scheduled shared trips
   for (const trip of trips) {
     if (
+      trip.status !== 'cancelled' &&
       trip.vehicleId === vehicleId &&
       trip.date === date &&
       timesOverlap(trip.departureTime, time, bufferMinutes)
@@ -342,6 +409,132 @@ export function checkVehicleCharterAvailability(
   }
 
   return {available: true};
+}
+
+/**
+ * Returns all active busy/in-order slots for a vehicle (optionally filtered to a single date).
+ * Combines active non-cancelled scheduled trips, active charters (Pending/Confirmed/Picked Up),
+ * and any extra cloud-synced activeSlots not already represented.
+ */
+export function getVehicleBusySlots(
+  vehicle: Pick<Vehicle, 'id' | 'activeSlots'>,
+  trips: Trip[],
+  bookings: Booking[],
+  date?: string
+): CarConflictSlot[] {
+  const slots: CarConflictSlot[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushSlot = (slot: CarConflictSlot) => {
+    if (date && slot.date !== date) return;
+    const key = `${slot.type}:${slot.date}:${slot.time}:${slot.bookingId}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    slots.push(slot);
+  };
+
+  for (const booking of bookings) {
+    if (
+      booking.type === 'charter' &&
+      booking.vehicleId === vehicle.id &&
+      booking.status !== 'Cancelled' &&
+      booking.status !== 'Completed'
+    ) {
+      pushSlot({
+        bookingId: booking.id,
+        type: 'charter',
+        date: booking.date,
+        time: booking.time,
+        route: booking.route,
+        label: `Charter ${formatTimeDisplay(booking.time)}`,
+      });
+    }
+  }
+
+  for (const trip of trips) {
+    if (trip.vehicleId === vehicle.id && trip.status !== 'cancelled') {
+      pushSlot({
+        bookingId: trip.id,
+        type: 'trip',
+        date: trip.date,
+        time: trip.departureTime,
+        route: trip.route,
+        label: `Trip ${formatTimeDisplay(trip.departureTime)}`,
+      });
+    }
+  }
+
+  // Merge cloud-synced slots that aren't already mirrored locally (e.g. from another user's private booking)
+  for (const cloudSlot of vehicle.activeSlots ?? []) {
+    if (date && cloudSlot.date !== date) continue;
+    const matchedTrip =
+      cloudSlot.type === 'trip'
+        ? trips.find((tr) => tr.id === cloudSlot.bookingId)
+        : undefined;
+    if (matchedTrip && matchedTrip.status === 'cancelled') continue;
+    const matchedBooking =
+      cloudSlot.type === 'charter'
+        ? bookings.find((b) => b.id === cloudSlot.bookingId)
+        : undefined;
+    if (
+      matchedBooking &&
+      (matchedBooking.status === 'Cancelled' || matchedBooking.status === 'Completed')
+    ) {
+      continue;
+    }
+    const alreadyTimeSlot = slots.some(
+      (s) =>
+        s.date === cloudSlot.date &&
+        s.time === cloudSlot.time &&
+        s.type === cloudSlot.type
+    );
+    if (!alreadyTimeSlot) {
+      pushSlot(cloudSlot);
+    }
+  }
+
+  return slots.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+}
+
+/**
+ * Rebuilds a vehicle's activeSlots array strictly from live active trips and active charters.
+ */
+export function syncVehicleActiveSlots(
+  vehicle: Vehicle,
+  trips: Trip[],
+  bookings: Booking[]
+): CarConflictSlot[] {
+  const slots: CarConflictSlot[] = [];
+  for (const booking of bookings) {
+    if (
+      booking.type === 'charter' &&
+      booking.vehicleId === vehicle.id &&
+      booking.status !== 'Cancelled' &&
+      booking.status !== 'Completed'
+    ) {
+      slots.push({
+        bookingId: booking.id,
+        type: 'charter',
+        date: booking.date,
+        time: booking.time,
+        route: booking.route,
+        label: `Charter ${formatTimeDisplay(booking.time)}`,
+      });
+    }
+  }
+  for (const trip of trips) {
+    if (trip.vehicleId === vehicle.id && trip.status !== 'cancelled') {
+      slots.push({
+        bookingId: trip.id,
+        type: 'trip',
+        date: trip.date,
+        time: trip.departureTime,
+        route: trip.route,
+        label: `Trip ${formatTimeDisplay(trip.departureTime)}`,
+      });
+    }
+  }
+  return slots.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
 }
 
 /**

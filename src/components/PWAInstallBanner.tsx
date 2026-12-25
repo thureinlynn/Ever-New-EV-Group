@@ -29,7 +29,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
       aria-modal="true"
       aria-labelledby="pwa-modal-title"
     >
-      <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 animate-sheet-up sm:animate-panel-in pb-safe">
+      <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131B2E] overflow-hidden shadow-2xl border border-slate-100 dark:border-slate-800 animate-sheet-up sm:animate-panel-in pb-safe">
         <div className="p-6">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -58,15 +58,15 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
           {isIOS || !isInstallable ? (
             <div className="mt-4 space-y-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 p-4 border border-slate-200/80 dark:border-slate-700 text-sm text-slate-800 dark:text-slate-200">
               <div className="flex items-center gap-2.5">
-                <Share className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <Share className="h-4 w-4 text-[#D97706] dark:text-[#FFCE00] shrink-0" />
                 <span>{t.pwa.iosStep1}</span>
               </div>
               <div className="flex items-center gap-2.5">
-                <PlusSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <PlusSquare className="h-4 w-4 text-[#D97706] dark:text-[#FFCE00] shrink-0" />
                 <span>{t.pwa.iosStep2}</span>
               </div>
               <div className="flex items-center gap-2.5">
-                <Download className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <Download className="h-4 w-4 text-[#D97706] dark:text-[#FFCE00] shrink-0" />
                 <span>{t.pwa.iosStep3}</span>
               </div>
             </div>
@@ -74,7 +74,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
             <button
               type="button"
               onClick={onInstall}
-              className="mt-5 w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold interactive-press cursor-pointer"
+              className="mt-5 w-full min-h-[48px] flex items-center justify-center gap-2 rounded-2xl bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] text-sm font-extrabold shadow-sm interactive-press cursor-pointer"
             >
               <Download className="h-4 w-4" />
               {t.pwa.installBtn}
@@ -127,7 +127,7 @@ export const PWAInlineNotice: React.FC<PWAInlineNoticeProps> = ({
         <button
           type="button"
           onClick={onInstallClick}
-          className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 sm:px-3.5 py-1 text-[11px] sm:text-xs font-bold text-white interactive-press cursor-pointer whitespace-nowrap"
+          className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-[#FFD302] hover:bg-yellow-300 px-3 sm:px-3.5 py-1 text-[11px] sm:text-xs font-extrabold text-slate-950 interactive-press cursor-pointer whitespace-nowrap shadow-2xs"
         >
           <Download className="h-3.5 w-3.5" />
           <span className="sm:hidden">Install</span>

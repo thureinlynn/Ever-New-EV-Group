@@ -84,7 +84,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
       aria-modal="true"
       aria-labelledby="onboarding-title"
     >
-      <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-sheet-up sm:animate-panel-in pb-safe">
+      <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131B2E] border border-slate-100 dark:border-slate-800 shadow-2xl overflow-hidden animate-sheet-up sm:animate-panel-in pb-safe">
         {/* Top bar */}
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
           <div className="flex items-center gap-2.5">
@@ -112,14 +112,14 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
 
         {/* Animated step body */}
         <div key={step} className="px-6 py-6 text-center space-y-4 animate-panel-in">
-          <div className="mx-auto h-16 w-16 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/70 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+          <div className="mx-auto h-16 w-16 rounded-2xl bg-[#FFF6CC] dark:bg-[#FFCE00]/15 border border-[#FFCE00]/60 dark:border-[#FFCE00]/40 text-[#D97706] dark:text-[#FFCE00] flex items-center justify-center">
             {active.icon}
           </div>
 
           <div className="space-y-2">
             <h2
               id="onboarding-title"
-              className="font-display text-xl font-extrabold text-slate-900 dark:text-white leading-snug"
+              className="font-display text-xl font-extrabold text-[#1E2538] dark:text-white leading-snug"
             >
               {lang === 'my' ? active.titleMy : active.titleEn}
             </h2>
@@ -130,7 +130,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
 
           {step === 2 && (
             <div className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <ShieldCheck className="h-3.5 w-3.5 text-[#FF9E1A] dark:text-[#FFCE00]" />
               {lang === 'my'
                 ? 'အချက်အလက်များကို လုံခြုံစွာ သိမ်းဆည်းပေးပါသည်'
                 : 'Secured with Firebase Auth & atomic booking locks'}
@@ -148,7 +148,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               aria-label={`Step ${idx + 1}`}
               className={`h-2 rounded-full transition-all duration-200 cursor-pointer ${
                 idx === step
-                  ? 'w-6 bg-emerald-600 dark:bg-emerald-500'
+                  ? 'w-6 bg-[#1E2538] dark:bg-[#FFCE00]'
                   : 'w-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600'
               }`}
             />
@@ -185,7 +185,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 setStep((s) => Math.min(STEPS.length - 1, s + 1));
               }
             }}
-            className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-5 interactive-press cursor-pointer whitespace-nowrap"
+            className="min-h-[46px] flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] text-sm font-extrabold px-5 shadow-sm interactive-press cursor-pointer whitespace-nowrap"
           >
             <span>
               {isLast

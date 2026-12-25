@@ -1,19 +1,31 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
+  BadgeCheck,
+  CalendarClock,
+  CarFront,
+  Check,
+  CheckCircle2,
+  ClipboardList,
   Cloud,
+  Copy,
   Database,
   Download,
+  FileText,
   HardDrive,
   Loader2,
   LogOut,
   Plus,
+  ReceiptText,
   RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
+  Users,
+  Wallet,
 } from 'lucide-react';
 import type {
   AdminAccount,
@@ -21,7 +33,9 @@ import type {
   Booking,
   BookingStatus,
   BookingType,
+  ExpenseEntry,
   Language,
+  PaymentMethod,
   Trip,
   UserProfile,
   Vehicle,
@@ -35,14 +49,18 @@ import {
   getSeatLayout,
   toLocalDateString,
 } from '../utils/availability';
-import { AdminFleetPanel } from './AdminFleetPanel';
+import { AdminErpPanel } from './AdminErpPanel';
+import { AdminFleetPanel, type AdminMutationResult } from './AdminFleetPanel';
+import { AdminSeatSalesPanel } from './AdminSeatSalesPanel';
 import { AdminTripsPanel } from './AdminTripsPanel';
+import { CarSeatIcon } from './CarSeatIcon';
 import { ConfirmModal } from './ConfirmModal';
 import { appRepository } from '../services/repository';
 import { PRIMARY_OWNER_EMAIL } from '../services/cloudRepository';
 import { isFirebaseConfigured } from '../services/firebase';
+import firestoreRulesText from '../../firestore.rules?raw';
 
-type AdminSubTab = 'bookings' | 'trips' | 'fleet' | 'admins' | 'data';
+type AdminSubTab = 'bookings' | 'seatSales' | 'trips' | 'fleet' | 'erp' | 'admins' | 'data';
 
 const BOOKING_STATUSES: BookingStatus[] = [
   'Pending',
@@ -56,7 +74,7 @@ const STATUS_STYLES: Record<BookingStatus, string> = {
   Pending:
     'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/70',
   Confirmed:
-    'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70',
+    'bg-yellow-50 dark:bg-yellow-950/50 text-amber-900 dark:text-[#FFD302] border-yellow-300 dark:border-yellow-700/70',
   'Picked Up':
     'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/70',
   Completed:
@@ -69,19 +87,38 @@ interface AdminDashboardViewProps {
   currentUser: UserProfile;
   db: AppDatabase;
   admins: AdminAccount[];
+  expenses: ExpenseEntry[];
   lang: Language;
   t: TranslationStrings;
+  cloudSyncError?: string | null;
+  isCloudCatalogEmpty?: boolean;
   onBackToProfile: () => void;
   onLogout: () => void;
-  onUpdateBookingStatus: (booking: Booking, status: BookingStatus) => void;
-  onAddVehicle: (vehicle: Vehicle) => void;
-  onUpdateVehicle: (vehicle: Vehicle) => void;
-  onDeleteVehicle: (vehicleId: string) => void;
-  onPublishTrip: (trip: Trip) => void;
-  onDeleteTrip: (tripId: string) => void;
-  onAddAdmin: (admin: AdminAccount) => Promise<{ ok: boolean; error?: string }>;
-  onDeleteAdmin: (email: string) => Promise<{ ok: boolean; error?: string }>;
-  onSeedInitialData: () => Promise<{ ok: boolean; error?: string }>;
+  onUpdateBookingStatus: (booking: Booking, status: BookingStatus) => Promise<AdminMutationResult>;
+  onConfirmPayment: (booking: Booking) => Promise<AdminMutationResult>;
+  onInspectBooking?: (booking: Booking) => void;
+  onAddVehicle: (vehicle: Vehicle) => Promise<AdminMutationResult>;
+  onUpdateVehicle: (vehicle: Vehicle) => Promise<AdminMutationResult>;
+  onDeleteVehicle: (vehicleId: string) => Promise<AdminMutationResult>;
+  onPublishTrip: (trip: Trip) => Promise<AdminMutationResult>;
+  onUpdateTrip: (trip: Trip) => Promise<AdminMutationResult>;
+  onAdminSellSeats: (payload: {
+    trip: Trip;
+    seatIds: string[];
+    passengerName: string;
+    passengerPhone: string;
+    pickupPoint: string;
+    dropoffPoint: string;
+    paymentMethod: PaymentMethod;
+    paymentNote: string;
+    markAsPaid: boolean;
+  }) => Promise<AdminMutationResult>;
+  onDeleteTrip: (tripId: string) => Promise<AdminMutationResult>;
+  onAddExpense: (entry: ExpenseEntry) => void;
+  onDeleteExpense: (id: string) => void;
+  onAddAdmin: (admin: AdminAccount) => Promise<AdminMutationResult>;
+  onDeleteAdmin: (email: string) => Promise<AdminMutationResult>;
+  onSeedInitialData: () => Promise<AdminMutationResult>;
   onReplaceDatabase: (next: AppDatabase) => void;
   onResetDemo: () => void;
 }
@@ -90,16 +127,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   currentUser,
   db,
   admins,
+  expenses,
   lang,
   t,
+  cloudSyncError,
+  isCloudCatalogEmpty = false,
   onBackToProfile,
   onLogout,
   onUpdateBookingStatus,
+  onConfirmPayment,
+  onInspectBooking,
   onAddVehicle,
   onUpdateVehicle,
   onDeleteVehicle,
   onPublishTrip,
+  onUpdateTrip,
+  onAdminSellSeats,
   onDeleteTrip,
+  onAddExpense,
+  onDeleteExpense,
   onAddAdmin,
   onDeleteAdmin,
   onSeedInitialData,
@@ -107,6 +153,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onResetDemo,
 }) => {
   const [subTab, setSubTab] = useState<AdminSubTab>('bookings');
+  const [focusTripId, setFocusTripId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | BookingType>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | BookingStatus>('all');
@@ -114,6 +161,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [vehicleToDelete, setVehicleToDelete] = useState<Vehicle | null>(null);
   const [dataMessage, setDataMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [seeding, setSeeding] = useState(false);
+  const [confirmingPayId, setConfirmingPayId] = useState<string | null>(null);
+  const [deleteVehicleError, setDeleteVehicleError] = useState<string | null>(null);
+  const [rulesCopied, setRulesCopied] = useState(false);
 
   // Admin account form state
   const [newAdminEmail, setNewAdminEmail] = useState('');
@@ -124,6 +174,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const today = toLocalDateString(new Date());
   const isDbEmpty = db.vehicles.length === 0 && db.trips.length === 0;
+  const isDemoWarning = isFirebaseConfigured && currentUser.provider === 'demo';
 
   const vehicleMap = useMemo(() => {
     const map = new Map<string, Vehicle>();
@@ -166,13 +217,33 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               kind: 'ok',
               text:
                 lang === 'my'
-                  ? 'မူလ EV ကားနှင့် ခရီးစဉ်များကို အောင်မြင်စွာ ထည့်သွင်းပြီးပါပြီ။'
-                  : 'Initial EV cars, trips, and owner admin seeded successfully.',
+                  ? 'မူလ EV ကားနှင့် ခရီးစဉ်များကို Cloud Firestore သို့ ထည့်သွင်းပြီးပါပြီ။'
+                  : 'Initial EV cars, trips, and owner admin synced to Firestore.',
             }
           : { kind: 'err', text: res.error ?? 'Seed failed.' }
       );
     } finally {
       setSeeding(false);
+    }
+  };
+
+  const handleConfirmPaymentClick = async (booking: Booking) => {
+    setConfirmingPayId(booking.id);
+    try {
+      await onConfirmPayment(booking);
+    } finally {
+      setConfirmingPayId(null);
+    }
+  };
+
+  const handleConfirmDeleteVehicle = async () => {
+    if (!vehicleToDelete) return;
+    const target = vehicleToDelete;
+    setVehicleToDelete(null);
+    setDeleteVehicleError(null);
+    const res = await onDeleteVehicle(target.id);
+    if (!res.ok) {
+      setDeleteVehicleError(res.error ?? 'Could not delete vehicle.');
     }
   };
 
@@ -253,132 +324,264 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     return b.seatIds.map((id) => layout.find((s) => s.id === id)?.code ?? id).join(', ');
   };
 
+  const handleCopyRules = async () => {
+    try {
+      await navigator.clipboard.writeText(firestoreRulesText);
+      setRulesCopied(true);
+      setTimeout(() => setRulesCopied(false), 2200);
+    } catch {
+      // Ignore clipboard failures gracefully
+    }
+  };
+
+  const adminNavItems: {
+    key: AdminSubTab;
+    label: string;
+    shortLabel: string;
+    icon: React.ReactNode;
+  }[] = [
+    {
+      key: 'bookings',
+      label: t.admin.tabBookings,
+      shortLabel: lang === 'my' ? 'ဘိုကင်' : 'Orders',
+      icon: <ClipboardList className="h-4.5 w-4.5" />,
+    },
+    {
+      key: 'seatSales',
+      label: t.admin.tabSeatSales,
+      shortLabel: lang === 'my' ? 'ထိုင်ခုံ' : 'Seats',
+      icon: <CarSeatIcon className="h-4.5 w-4.5" />,
+    },
+    {
+      key: 'trips',
+      label: t.admin.tabTrips,
+      shortLabel: lang === 'my' ? 'ခရီးစဉ်' : 'Trips',
+      icon: <CalendarClock className="h-4.5 w-4.5" />,
+    },
+    {
+      key: 'fleet',
+      label: t.admin.tabFleet,
+      shortLabel: lang === 'my' ? 'ကား' : 'Fleet',
+      icon: <CarFront className="h-4.5 w-4.5" />,
+    },
+    {
+      key: 'erp',
+      label: t.admin.tabErp,
+      shortLabel: 'ERP',
+      icon: <Wallet className="h-4.5 w-4.5" />,
+    },
+    {
+      key: 'admins',
+      label: t.admin.tabAdmins,
+      shortLabel: lang === 'my' ? 'Admin' : 'Staff',
+      icon: <Users className="h-4.5 w-4.5" />,
+    },
+    {
+      key: 'data',
+      label: t.admin.tabData,
+      shortLabel: lang === 'my' ? 'ဒေတာ' : 'Data',
+      icon: <Database className="h-4.5 w-4.5" />,
+    },
+  ];
+
+  const isRulesError =
+    (cloudSyncError ?? '').toLowerCase().includes('permission') ||
+    (cloudSyncError ?? '').toLowerCase().includes('rules');
+
   return (
-    <div className="space-y-5">
-      {/* Clean Header Bar with Back to Profile */}
-      <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
+    <div className="space-y-5 pb-20 md:pb-0">
+      {/* Header Bar */}
+      <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-[0_8px_28px_-10px_rgba(15,23,42,0.08)] overflow-hidden">
+        <div className="h-2 w-full bg-[#FFCE00]" />
+        <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={onBackToProfile}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1E2538] dark:text-[#FFCE00] hover:opacity-80 cursor-pointer mb-1"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {lang === 'my' ? 'အကောင့်စာမျက်နှာသို့ ပြန်သွားမည်' : 'Back to Profile'}
+            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#1E2538] dark:text-white">
+                {t.admin.dashboardTitle}
+              </h1>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-[#FFF6CC] dark:bg-yellow-950/50 px-2.5 py-0.5 text-[11px] font-extrabold text-[#1E2538] dark:text-[#FFCE00]">
+                {isFirebaseConfigured && currentUser.provider !== 'demo' ? (
+                  <>
+                    <Cloud className="h-3 w-3" />
+                    Live Cloud Sync
+                  </>
+                ) : (
+                  <>
+                    <HardDrive className="h-3 w-3" />
+                    Local Session
+                  </>
+                )}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {currentUser.displayName} · {currentUser.email}
+            </p>
+          </div>
+
           <button
             type="button"
-            onClick={onBackToProfile}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 cursor-pointer mb-1"
+            onClick={onLogout}
+            className="self-start sm:self-center min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap interactive-press"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            {lang === 'my' ? 'အကောင့်စာမျက်နှာသို့ ပြန်သွားမည်' : 'Back to Profile'}
+            <LogOut className="h-4 w-4 text-[#FFCE00]" />
+            {t.admin.logoutBtn}
           </button>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
-              {t.admin.dashboardTitle}
-            </h1>
-            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-              {isFirebaseConfigured ? (
-                <>
-                  <Cloud className="h-3 w-3" />
-                  Spark Firestore
-                </>
-              ) : (
-                <>
-                  <HardDrive className="h-3 w-3" />
-                  Local Demo
-                </>
-              )}
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {currentUser.displayName} · {currentUser.email}
-          </p>
         </div>
-
-        <button
-          type="button"
-          onClick={onLogout}
-          className="self-start sm:self-center min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap interactive-press"
-        >
-          <LogOut className="h-4 w-4" />
-          {t.admin.logoutBtn}
-        </button>
       </div>
 
-      {/* Seed Initial Data Callout (Shown ONLY when DB is empty!) */}
-      {isDbEmpty && (
-        <div className="rounded-3xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Warning when signed in as Local Demo while Firebase Cloud is active */}
+      {isDemoWarning && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/80 p-4 flex items-start gap-3 text-xs text-amber-950 dark:text-amber-200"
+        >
+          <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-[#FFCE00] shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <h2 className="font-display text-base font-bold text-emerald-950 dark:text-emerald-100 flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              {lang === 'my' ? 'Database အချက်အလက် မရှိသေးပါ' : 'Your database is empty'}
-            </h2>
-            <p className="text-xs text-emerald-800 dark:text-emerald-300 max-w-xl">
+            <p className="font-bold">
               {lang === 'my'
-                ? 'စတင်အသုံးပြုနိုင်ရန် နမူနာ EV ကားများ၊ ခရီးစဉ်များနှင့် evernewev.app@gmail.com owner အကောင့်ကို တစ်ချက်နှိပ်ပြီး ထည့်သွင်းပါ။'
-                : 'Seed initial EV cars, sample trips, and the evernewev.app@gmail.com owner admin doc in one click.'}
+                ? 'Local Demo အကောင့်ဖြင့် ဝင်ရောက်ထားသောကြောင့် အခြားစက်များသို့ Sync မဖြစ်နိုင်ပါ'
+                : 'Signed in as Local Demo — changes will NOT sync to other devices'}
+            </p>
+            <p className="leading-relaxed">
+              {lang === 'my'
+                ? 'ကားစာရင်းနှင့် ဓာတ်ပုံများကို စက်အားလုံးသို့ Sync ဖြစ်စေရန် Firebase Authentication ထဲရှိ တကယ့် Admin Email (evernewev.app@gmail.com) သို့မဟုတ် Google Account ဖြင့် ဝင်ရောက်ပါ။'
+                : 'Sign out and log in with your real Firebase account (evernewev.app@gmail.com or Google Sign-In) so fleet changes save to Firestore across all devices.'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Surface Firestore Sync or Rules Error Clearly with 1-Click Rules Copy */}
+      {(cloudSyncError || deleteVehicleError) && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/80 p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 text-xs text-red-800 dark:text-red-200"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-bold">
+                {lang === 'my' ? 'Cloud Sync အမှားအယွင်း' : 'Cloud Sync Issue'}
+              </p>
+              <p className="leading-relaxed">{deleteVehicleError ?? cloudSyncError}</p>
+              {isRulesError && (
+                <p className="text-[11px] text-red-700/90 dark:text-red-300/90 leading-relaxed">
+                  {lang === 'my'
+                    ? 'Firebase Console → Firestore Database → Rules သို့ သွား၍ အောက်ပါ rules ကို Paste လုပ်ပြီး Publish နှိပ်ပါ။'
+                    : 'Fix: Copy rules below → open Firebase Console → Firestore Database → Rules → Paste & Publish.'}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {isRulesError && (
+            <button
+              type="button"
+              onClick={() => void handleCopyRules()}
+              className="self-start sm:self-center shrink-0 min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-[11px] font-bold cursor-pointer interactive-press whitespace-nowrap"
+            >
+              {rulesCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {rulesCopied
+                ? lang === 'my'
+                  ? 'ကူးယူပြီး'
+                  : 'Copied!'
+                : lang === 'my'
+                  ? 'firestore.rules ကူးမည်'
+                  : 'Copy firestore.rules'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Prompt to sync local catalog to Firestore if Cloud is still empty */}
+      {(isDbEmpty || (isFirebaseConfigured && isCloudCatalogEmpty && currentUser.provider !== 'demo')) && (
+        <div className="rounded-3xl bg-[#FFF9E0] dark:bg-yellow-950/30 border border-[#FFCE00]/70 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="font-display text-base font-bold text-[#1E2538] dark:text-[#FFCE00] flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-amber-600 dark:text-[#FFCE00]" />
+              {isDbEmpty
+                ? lang === 'my'
+                  ? 'Database အချက်အလက် မရှိသေးပါ'
+                  : 'Your database is empty'
+                : lang === 'my'
+                  ? 'Cloud Firestore ထဲသို့ ကားစာရင်း မတင်ရသေးပါ'
+                  : 'Cloud Firestore catalog is not initialized yet'}
+            </h2>
+            <p className="text-xs text-slate-700 dark:text-slate-300 max-w-xl">
+              {lang === 'my'
+                ? 'စက်အားလုံးတွင် တူညီသော EV ကားများနှင့် ခရီးစဉ်များ မြင်ရစေရန် Seed Cloud Data ကို နှိပ်ပါ။'
+                : 'Seed EV cars, sample trips, and owner permissions to Firestore so all devices stay synced.'}
             </p>
           </div>
           <button
             type="button"
             disabled={seeding}
             onClick={handleSeedClick}
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-5 py-2 text-sm font-bold text-white cursor-pointer whitespace-nowrap shrink-0 interactive-press"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FFCE00] hover:bg-yellow-300 disabled:opacity-60 px-5 py-2 text-sm font-extrabold text-[#1E2538] cursor-pointer whitespace-nowrap shrink-0 interactive-press"
           >
             {seeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            {lang === 'my' ? 'Seed Initial Data' : 'Seed Initial Data'}
+            Sync / Seed Cloud Data
           </button>
         </div>
       )}
 
-      {/* Analytics Strip (Today) */}
+      {/* UI-Kit 2-Up Primary Golden/Amber Cards + 2 Crisp White Analytics Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4">
-          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{t.admin.statSeatsSold}</p>
-          <p className="mt-1 font-display text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+        <div className="rounded-3xl bg-[#FFCE00] p-4 sm:p-5 text-[#1E2538] shadow-[0_10px_24px_-10px_rgba(255,206,0,0.6)]">
+          <p className="text-xs font-bold opacity-80">{t.admin.statSeatsSold}</p>
+          <p className="mt-1.5 font-display text-2xl sm:text-3xl font-extrabold tabular-nums">
             {analytics.seatsSold}
-            <span className="text-sm font-medium text-slate-400 dark:text-slate-500">
+            <span className="text-sm font-bold opacity-65">
               {' '}
               / {analytics.totalSeatCapacity}
             </span>
           </p>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4">
+        <div className="rounded-3xl bg-[#FF9E1A] p-4 sm:p-5 text-[#1E2538] shadow-[0_10px_24px_-10px_rgba(255,158,26,0.55)]">
+          <p className="text-xs font-bold opacity-85">{t.admin.statRevenue}</p>
+          <p className="mt-1.5 font-mono text-base sm:text-xl font-extrabold tabular-nums whitespace-nowrap">
+            {formatMmk(analytics.estimatedRevenueMmk)}
+          </p>
+        </div>
+        <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-[0_8px_24px_-10px_rgba(15,23,42,0.08)] p-4 sm:p-5">
           <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{t.admin.statCharters}</p>
-          <p className="mt-1 font-display text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+          <p className="mt-1.5 font-display text-2xl sm:text-3xl font-extrabold text-[#1E2538] dark:text-white tabular-nums">
             {analytics.chartersCount}
           </p>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4">
+        <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-[0_8px_24px_-10px_rgba(15,23,42,0.08)] p-4 sm:p-5">
           <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{t.admin.statOccupancy}</p>
-          <p className="mt-1 font-display text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
+          <p className="mt-1.5 font-display text-2xl sm:text-3xl font-extrabold text-[#1E2538] dark:text-[#FFCE00] tabular-nums">
             {analytics.occupancyRate}%
-          </p>
-        </div>
-        <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 p-4">
-          <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">{t.admin.statRevenue}</p>
-          <p className="mt-1 font-mono text-sm sm:text-lg font-extrabold text-emerald-950 dark:text-emerald-100 tabular-nums whitespace-nowrap">
-            {formatMmk(analytics.estimatedRevenueMmk)}
           </p>
         </div>
       </div>
 
-      {/* Sub-navigation Tabs */}
-      <div className="flex items-center gap-1.5 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl overflow-x-auto no-scrollbar">
-        {(
-          [
-            ['bookings', t.admin.tabBookings],
-            ['trips', t.admin.tabTrips],
-            ['fleet', t.admin.tabFleet],
-            ['admins', t.admin.tabAdmins],
-            ['data', t.admin.tabData],
-          ] as [AdminSubTab, string][]
-        ).map(([key, label]) => (
+      {/* Desktop Sub-navigation Tabs (Mobile uses floating bottom Admin nav bar) */}
+      <div className="hidden md:flex items-center gap-1.5 p-1.5 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-xs rounded-2xl overflow-x-auto no-scrollbar">
+        {adminNavItems.map((item) => (
           <button
-            key={key}
+            key={item.key}
             type="button"
-            onClick={() => setSubTab(key)}
-            className={`min-h-[40px] px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer interactive-press ${
-              subTab === key
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            onClick={() => setSubTab(item.key)}
+            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer interactive-press ${
+              subTab === item.key
+                ? 'bg-[#FFCE00] text-[#1E2538] shadow-xs'
+                : 'text-slate-500 dark:text-slate-300 hover:text-[#1E2538] dark:hover:text-white'
             }`}
           >
-            {label}
+            <span className="inline-flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">
+              {item.icon}
+            </span>
+            {item.label}
           </button>
         ))}
       </div>
@@ -394,7 +597,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.common.search}
-                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 pl-9 pr-3 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 pl-9 pr-3 text-sm focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
               />
             </div>
             <div className="flex items-center gap-2">
@@ -402,7 +605,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 aria-label="Filter booking type"
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value as 'all' | BookingType)}
-                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold text-slate-900 dark:text-slate-100"
+                className="flex-1 sm:flex-none min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold text-slate-900 dark:text-slate-100"
               >
                 <option value="all">{t.common.all}</option>
                 <option value="seat">{t.admin.filterSeat}</option>
@@ -412,7 +615,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 aria-label="Filter booking status"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as 'all' | BookingStatus)}
-                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold text-slate-900 dark:text-slate-100"
+                className="flex-1 sm:flex-none min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold text-slate-900 dark:text-slate-100"
               >
                 <option value="all">{t.common.all}</option>
                 {BOOKING_STATUSES.map((st) => (
@@ -430,28 +633,159 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 {t.admin.noBookings}
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
+              <>
+                {/* Mobile Zero-Overflow Vertical Booking Cards */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredBookings.map((booking) => {
+                    const veh = vehicleMap.get(booking.vehicleId);
+                    const isPaid = booking.paymentStatus === 'paid';
+                    const confirming = confirmingPayId === booking.id;
+                    return (
+                      <div key={booking.id} className="p-4 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {onInspectBooking ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onInspectBooking(booking)}
+                                  className="inline-flex items-center gap-1 font-mono text-xs font-extrabold text-red-600 dark:text-[#FFCE00] cursor-pointer"
+                                >
+                                  {isPaid ? (
+                                    <ReceiptText className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <FileText className="h-3.5 w-3.5" />
+                                  )}
+                                  {booking.referenceCode}
+                                </button>
+                              ) : (
+                                <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-white">
+                                  {booking.referenceCode}
+                                </span>
+                              )}
+                              <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                {booking.type === 'charter'
+                                  ? t.admin.filterCharter
+                                  : t.admin.filterSeat}
+                              </span>
+                            </div>
+                            <p className="text-sm font-extrabold text-[#1E2538] dark:text-white mt-0.5 truncate">
+                              {booking.passengerName}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                              {booking.passengerPhone} · {booking.paymentMethod}
+                            </p>
+                          </div>
+                          <span className="font-mono text-sm font-extrabold text-[#1E2538] dark:text-white tabular-nums shrink-0">
+                            {formatMmk(booking.totalFareMmk)}
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl bg-[#F5F6FA] dark:bg-slate-800/60 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                          <p className="font-bold text-[#1E2538] dark:text-slate-100">
+                            {getRouteLabel(booking.route, lang)}
+                          </p>
+                          <p className="tabular-nums">
+                            {booking.date} · {formatTimeDisplay(booking.time)} ·{' '}
+                            {veh?.name ?? booking.vehicleId} ·{' '}
+                            <span className="font-mono font-bold">{renderSeatLabel(booking)}</span>
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          {isPaid ? (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                              <BadgeCheck className="h-3.5 w-3.5" />
+                              {t.ticket.statusPaid}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={confirming || booking.status === 'Cancelled'}
+                              onClick={() => void handleConfirmPaymentClick(booking)}
+                              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-[#FFCE00] hover:bg-yellow-300 disabled:opacity-45 px-2.5 text-[11px] font-extrabold text-[#1E2538] cursor-pointer whitespace-nowrap"
+                            >
+                              {confirming ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="h-3 w-3" />
+                              )}
+                              {lang === 'my' ? 'ငွေအတည်ပြု' : 'Confirm Paid'}
+                            </button>
+                          )}
+
+                          <select
+                            aria-label={`Mobile status for ${booking.referenceCode}`}
+                            value={booking.status}
+                            onChange={(e) =>
+                              void onUpdateBookingStatus(
+                                booking,
+                                e.target.value as BookingStatus
+                              )
+                            }
+                            className={`min-h-[34px] rounded-lg border px-2 text-xs font-bold cursor-pointer ${STATUS_STYLES[booking.status]}`}
+                          >
+                            {BOOKING_STATUSES.map((st) => (
+                              <option
+                                key={st}
+                                value={st}
+                                className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                              >
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-sm text-left">
                   <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">
                     <tr>
                       <th className="px-4 py-3">{t.ticket.referenceCode}</th>
                       <th className="px-4 py-3">{t.ticket.passenger}</th>
                       <th className="px-4 py-3">{t.ticket.route}</th>
-                      <th className="px-4 py-3">{t.ticket.vehicle}</th>
                       <th className="px-4 py-3">{t.ticket.seats}</th>
                       <th className="px-4 py-3 text-right">{t.ticket.total}</th>
+                      <th className="px-4 py-3">
+                        {lang === 'my' ? 'ငွေပေးချေမှု' : 'Payment'}
+                      </th>
                       <th className="px-4 py-3">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {filteredBookings.map((booking) => {
                       const veh = vehicleMap.get(booking.vehicleId);
+                      const isPaid = booking.paymentStatus === 'paid';
+                      const confirming = confirmingPayId === booking.id;
                       return (
                         <tr key={booking.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                           <td className="px-4 py-3 whitespace-nowrap">
-                            <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-white">
-                              {booking.referenceCode}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {onInspectBooking ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onInspectBooking(booking)}
+                                  className="inline-flex items-center gap-1 font-mono text-xs font-extrabold text-red-600 dark:text-[#FFD302] hover:underline cursor-pointer"
+                                  title={isPaid ? t.ticket.receiptTitle : t.ticket.invoiceTitle}
+                                >
+                                  {isPaid ? (
+                                    <ReceiptText className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <FileText className="h-3.5 w-3.5" />
+                                  )}
+                                  {booking.referenceCode}
+                                </button>
+                              ) : (
+                                <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-white">
+                                  {booking.referenceCode}
+                                </span>
+                              )}
+                            </div>
                             <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                               {booking.type === 'charter' ? t.admin.filterCharter : t.admin.filterSeat}
                             </span>
@@ -469,11 +803,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               {getRouteLabel(booking.route, lang)}
                             </span>
                             <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                              {booking.date} · {formatTimeDisplay(booking.time)}
+                              {booking.date} · {formatTimeDisplay(booking.time)} ·{' '}
+                              {veh?.name ?? booking.vehicleId}
                             </span>
-                          </td>
-                          <td className="px-4 py-3 whitespace-nowrap text-xs text-slate-700 dark:text-slate-300">
-                            {veh?.model ?? booking.vehicleId}
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap font-mono text-xs font-bold text-slate-900 dark:text-white">
                             {renderSeatLabel(booking)}
@@ -482,11 +814,33 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             {formatMmk(booking.totalFareMmk)}
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap">
+                            {isPaid ? (
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                                <BadgeCheck className="h-3.5 w-3.5" />
+                                {t.ticket.statusPaid}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={confirming || booking.status === 'Cancelled'}
+                                onClick={() => void handleConfirmPaymentClick(booking)}
+                                className="min-h-[32px] inline-flex items-center gap-1 rounded-lg bg-[#FFCE00] hover:bg-yellow-300 disabled:opacity-45 px-2.5 py-1 text-[11px] font-extrabold text-[#1E2538] cursor-pointer interactive-press whitespace-nowrap"
+                              >
+                                {confirming ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="h-3 w-3" />
+                                )}
+                                {lang === 'my' ? 'ငွေအတည်ပြု' : 'Confirm Payment'}
+                              </button>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
                             <select
                               aria-label={`Status for ${booking.referenceCode}`}
                               value={booking.status}
                               onChange={(e) =>
-                                onUpdateBookingStatus(
+                                void onUpdateBookingStatus(
                                   booking,
                                   e.target.value as BookingStatus
                                 )
@@ -494,7 +848,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               className={`min-h-[34px] rounded-lg border px-2 text-xs font-bold cursor-pointer ${STATUS_STYLES[booking.status]}`}
                             >
                               {BOOKING_STATUSES.map((st) => (
-                                <option key={st} value={st} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                                <option
+                                  key={st}
+                                  value={st}
+                                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                                >
                                   {st}
                                 </option>
                               ))}
@@ -505,10 +863,27 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </div>
         </div>
+      )}
+
+      {subTab === 'seatSales' && (
+        <AdminSeatSalesPanel
+          trips={db.trips}
+          vehicles={db.vehicles}
+          bookings={db.bookings}
+          initialTripId={focusTripId}
+          lang={lang}
+          t={t}
+          onUpdateTrip={onUpdateTrip}
+          onAdminSellSeats={onAdminSellSeats}
+          onConfirmPayment={onConfirmPayment}
+          onUpdateBookingStatus={onUpdateBookingStatus}
+          onInspectBooking={onInspectBooking}
+        />
       )}
 
       {subTab === 'trips' && (
@@ -520,6 +895,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           t={t}
           onPublishTrip={onPublishTrip}
           onDeleteTrip={onDeleteTrip}
+          onManageSeats={(tripId) => {
+            setFocusTripId(tripId);
+            setSubTab('seatSales');
+          }}
         />
       )}
 
@@ -534,6 +913,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         />
       )}
 
+      {subTab === 'erp' && (
+        <AdminErpPanel
+          currentUser={currentUser}
+          vehicles={db.vehicles}
+          trips={db.trips}
+          bookings={db.bookings}
+          expenses={expenses}
+          lang={lang}
+          t={t}
+          onAddExpense={onAddExpense}
+          onDeleteExpense={onDeleteExpense}
+          onConfirmPayment={onConfirmPayment}
+          onInspectBooking={onInspectBooking}
+        />
+      )}
+
       {/* Multi-Admin Account Management Tab */}
       {subTab === 'admins' && (
         <div className="space-y-4">
@@ -542,7 +937,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-4"
           >
             <div className="flex items-start gap-3">
-              <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <div className="h-10 w-10 rounded-xl bg-[#FFD302] text-slate-950 flex items-center justify-center shrink-0">
                 <ShieldCheck className="h-5 w-5" />
               </div>
               <div>
@@ -564,14 +959,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 value={newAdminEmail}
                 onChange={(e) => setNewAdminEmail(e.target.value)}
                 placeholder="staff@evernewev.com"
-                className="sm:col-span-5 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 text-sm focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                className="sm:col-span-5 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 text-sm focus:bg-white dark:focus:bg-slate-900 focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
               />
               <input
                 type="text"
                 value={newAdminName}
                 onChange={(e) => setNewAdminName(e.target.value)}
                 placeholder={lang === 'my' ? 'အမည်' : 'Display name'}
-                className="sm:col-span-3 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 text-sm focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+                className="sm:col-span-3 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 text-sm focus:bg-white dark:focus:bg-slate-900 focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
               />
               <select
                 value={newAdminRole}
@@ -583,7 +978,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </select>
               <button
                 type="submit"
-                className="sm:col-span-2 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer interactive-press"
+                className="sm:col-span-2 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold cursor-pointer interactive-press"
               >
                 <Plus className="h-4 w-4" />
                 {lang === 'my' ? 'ထည့်မည်' : 'Add'}
@@ -594,7 +989,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <p
                 className={`rounded-xl px-3.5 py-2 text-xs font-semibold border ${
                   adminMsg.kind === 'ok'
-                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                    ? 'bg-yellow-50 dark:bg-yellow-950/40 text-amber-900 dark:text-[#FFD302] border-yellow-300 dark:border-yellow-700/70'
                     : 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800/70'
                 }`}
               >
@@ -620,8 +1015,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <span
                           className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
                             admin.role === 'owner'
-                              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                              : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                              ? 'bg-slate-900 dark:bg-[#FFD302] text-white dark:text-slate-950'
+                              : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300'
                           }`}
                         >
                           {admin.role}
@@ -658,7 +1053,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       {subTab === 'data' && (
         <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 space-y-5">
           <div className="flex items-start gap-3">
-            <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+            <div className="h-10 w-10 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
               <Database className="h-5 w-5" />
             </div>
             <div>
@@ -677,7 +1072,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <button
               type="button"
               onClick={handleExport}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-slate-900 dark:bg-white hover:bg-slate-800 dark:hover:bg-slate-100 px-4 py-2 text-sm font-bold text-white dark:text-slate-900 cursor-pointer interactive-press"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-slate-900 dark:bg-[#FFD302] hover:bg-slate-800 dark:hover:bg-yellow-300 px-4 py-2 text-sm font-bold text-white dark:text-slate-950 cursor-pointer interactive-press"
             >
               <Download className="h-4 w-4" />
               {t.admin.exportJsonBtn}
@@ -713,7 +1108,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <p
               className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
                 dataMessage.kind === 'ok'
-                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                  ? 'bg-yellow-50 dark:bg-yellow-950/40 text-amber-900 dark:text-[#FFD302] border-yellow-300 dark:border-yellow-700/70'
                   : 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800/70'
               }`}
             >
@@ -745,11 +1140,38 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         confirmLabel={t.common.delete}
         cancelLabel={t.common.cancel}
         onCancel={() => setVehicleToDelete(null)}
-        onConfirm={() => {
-          if (vehicleToDelete) onDeleteVehicle(vehicleToDelete.id);
-          setVehicleToDelete(null);
-        }}
+        onConfirm={() => void handleConfirmDeleteVehicle()}
       />
+
+      {/* Mobile Admin Console Bottom Navigation Tab Bar */}
+      <nav
+        aria-label="Admin navigation"
+        className="md:hidden fixed bottom-2.5 inset-x-2 z-50 h-16 px-1.5 rounded-full liquid-glass-yellow flex items-center gap-0.5 overflow-x-auto no-scrollbar print:hidden"
+      >
+        {adminNavItems.map((item) => {
+          const active = subTab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setSubTab(item.key)}
+              aria-current={active ? 'page' : undefined}
+              className={`flex-1 min-w-[50px] h-12 rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-all cursor-pointer interactive-press ${
+                active
+                  ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
+                  : 'text-[#1E2538]/85 hover:text-[#1E2538]'
+              }`}
+            >
+              <span className="inline-flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">
+                {item.icon}
+              </span>
+              <span className="text-[9px] font-extrabold leading-none whitespace-nowrap">
+                {item.shortLabel}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 };

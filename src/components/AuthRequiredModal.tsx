@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { LogIn, UserPlus, X } from 'lucide-react';
 import type { Language } from '../types';
 
@@ -19,18 +20,18 @@ export const AuthRequiredModal: React.FC<AuthRequiredModalProps> = ({
   onSignIn,
   onClose,
 }) => {
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-required-title"
     >
-      <div className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-sheet-up sm:animate-panel-in pb-safe">
+      <div className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131B2E] border border-slate-100 dark:border-slate-800 shadow-2xl overflow-hidden animate-sheet-up sm:animate-panel-in pb-safe">
         <div className="px-5 pt-4 pb-2 flex items-center justify-between">
-          <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+          <div className="h-10 w-10 rounded-xl bg-[#FFF6CC] dark:bg-[#FFCE00]/15 text-[#D97706] dark:text-[#FFCE00] flex items-center justify-center">
             <UserPlus className="h-5 w-5" />
           </div>
           <button
@@ -67,7 +68,7 @@ export const AuthRequiredModal: React.FC<AuthRequiredModalProps> = ({
             <button
               type="button"
               onClick={onCreateAccount}
-              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold interactive-press cursor-pointer"
+              className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] text-sm font-extrabold shadow-sm interactive-press cursor-pointer"
             >
               <UserPlus className="h-4 w-4" />
               {lang === 'my' ? 'အကောင့်အသစ် ဖွင့်မည်' : 'Create Account'}
@@ -83,6 +84,7 @@ export const AuthRequiredModal: React.FC<AuthRequiredModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

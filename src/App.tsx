@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CarFront,
+  ClipboardList,
   Download,
-  Globe,
   KeyRound,
   UserRound,
 } from 'lucide-react';
@@ -12,6 +11,7 @@ import type {
   AppTab,
   Booking,
   BookingStatus,
+  ExpenseEntry,
   Language,
   PaymentMethod,
   RouteId,
@@ -29,6 +29,7 @@ import {
 import {
   cloudRepository,
   DEFAULT_USER_AVATAR_URL,
+  normalizeTimeHHmm,
   PRIMARY_OWNER_EMAIL,
 } from './services/cloudRepository';
 import {
@@ -36,26 +37,53 @@ import {
   canBookSeats,
   checkVehicleCharterAvailability,
   generateReferenceCode,
+  syncVehicleActiveSlots,
   toLocalDateString,
 } from './utils/availability';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { BrandLogo } from './components/BrandLogo';
 import { BookSeatView } from './components/BookSeatView';
-import { CharterCarView } from './components/CharterCarView';
-import { FleetView } from './components/FleetView';
-import { ProfileView } from './components/ProfileView';
-import { AdminDashboardView } from './components/AdminDashboardView';
+import type { AdminMutationResult } from './components/AdminFleetPanel';
 import {
   OfflineBar,
   PWAInlineNotice,
   PWAInstallModal,
 } from './components/PWAInstallBanner';
-import { TicketModal } from './components/TicketModal';
 import { CarSeatIcon } from './components/CarSeatIcon';
-import { OnboardingModal } from './components/OnboardingModal';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
-import { AuthRequiredModal } from './components/AuthRequiredModal';
+
+// Route- & modal-level code splitting keeps the initial JS payload tiny for fast boot
+const CharterCarView = lazy(() =>
+  import('./components/CharterCarView').then((m) => ({ default: m.CharterCarView }))
+);
+const OrdersView = lazy(() =>
+  import('./components/OrdersView').then((m) => ({ default: m.OrdersView }))
+);
+const ProfileView = lazy(() =>
+  import('./components/ProfileView').then((m) => ({ default: m.ProfileView }))
+);
+const AdminDashboardView = lazy(() =>
+  import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+);
+const TicketModal = lazy(() =>
+  import('./components/TicketModal').then((m) => ({ default: m.TicketModal }))
+);
+const OnboardingModal = lazy(() =>
+  import('./components/OnboardingModal').then((m) => ({ default: m.OnboardingModal }))
+);
+const AuthRequiredModal = lazy(() =>
+  import('./components/AuthRequiredModal').then((m) => ({ default: m.AuthRequiredModal }))
+);
+
+function ViewFallback() {
+  return (
+    <div className="space-y-4 animate-pulse" aria-busy="true">
+      <div className="h-36 rounded-3xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/60 dark:border-slate-800" />
+      <div className="h-28 rounded-3xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/60 dark:border-slate-800" />
+    </div>
+  );
+}
 
 export default function App() {
   const [lang, setLang] = useState<Language>(() => appRepository.loadLanguage());
@@ -69,6 +97,18 @@ export default function App() {
   const [admins, setAdmins] = useState<AdminAccount[]>(() =>
     appRepository.loadAdmins()
   );
+  const [expenses, setExpenses] = useState<ExpenseEntry[]>(() =>
+    appRepository.loadExpenses()
+  );
+
+  // Cloud sync state & refs
+  const cloudVehiclesSyncedRef = useRef(false);
+  const cloudTripsSyncedRef = useRef(false);
+  const [isCloudCatalogEmpty, setIsCloudCatalogEmpty] = useState(false);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [carsSyncError, setCarsSyncError] = useState<string | null>(null);
+  const [tripsSyncError, setTripsSyncError] = useState<string | null>(null);
+  const [headerAvatarFailed, setHeaderAvatarFailed] = useState(false);
 
   // Customer filters
   const [seatRoute, setSeatRoute] = useState<RouteId>('tgo-ygn');
@@ -79,8 +119,11 @@ export default function App() {
   const [charterDate, setCharterDate] = useState<string>(() => toLocalDateString(new Date()));
   const [charterTime, setCharterTime] = useState<string>('08:30');
 
-  // Ticket confirmation modal
-  const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
+  // Ticket / Invoice / Official Paid Receipt modal
+  const [ticketModalState, setTicketModalState] = useState<{
+    booking: Booking;
+    mode: 'confirmed' | 'detail';
+  } | null>(null);
 
   // PWA install & offline
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -127,38 +170,68 @@ export default function App() {
     appRepository.saveTheme(theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', isDark ? '#0F172A' : '#059669');
+      meta.setAttribute('content', isDark ? '#0B101B' : '#FFCE00');
     }
   }, [theme]);
 
+  // Debounce synchronous localStorage JSON serialization so clicks & Firestore ticks stay snappy
   useEffect(() => {
-    appRepository.saveDatabase(db);
+    const id = window.setTimeout(() => appRepository.saveDatabase(db), 350);
+    return () => window.clearTimeout(id);
   }, [db]);
 
   useEffect(() => {
-    appRepository.saveAdmins(admins);
+    const id = window.setTimeout(() => appRepository.saveAdmins(admins), 350);
+    return () => window.clearTimeout(id);
   }, [admins]);
 
-  // Firebase Spark Cloud hydration & Auth session listener
+  useEffect(() => {
+    const id = window.setTimeout(() => appRepository.saveExpenses(expenses), 350);
+    return () => window.clearTimeout(id);
+  }, [expenses]);
+
+  useEffect(() => {
+    setHeaderAvatarFailed(false);
+  }, [currentUser?.uid, currentUser?.photoUrl]);
+
+  // Real-time Firebase Spark public catalog (cars + trips) & Auth listener
   useEffect(() => {
     if (!cloudRepository.isEnabled()) return;
 
     let cancelled = false;
-    void cloudRepository.fetchPublicCatalog().then((catalog) => {
-      if (cancelled || !catalog) return;
-      if (catalog.vehicles.length > 0 || catalog.trips.length > 0) {
+
+    const unsubCatalog = cloudRepository.subscribePublicCatalog(
+      (cloudVehicles) => {
+        if (cancelled) return;
+        setCarsSyncError(null);
+        cloudVehiclesSyncedRef.current = true;
+        setIsCloudCatalogEmpty(cloudVehicles.length === 0);
         setDb((prev) => ({
           ...prev,
-          vehicles: catalog.vehicles,
-          trips: catalog.trips,
+          vehicles: cloudVehicles,
           updatedAt: new Date().toISOString(),
         }));
+      },
+      (cloudTrips) => {
+        if (cancelled) return;
+        setTripsSyncError(null);
+        cloudTripsSyncedRef.current = true;
+        setDb((prev) => ({
+          ...prev,
+          trips: cloudTrips,
+          updatedAt: new Date().toISOString(),
+        }));
+      },
+      (err, source) => {
+        if (cancelled) return;
+        if (source === 'cars') setCarsSyncError(err.message);
+        else setTripsSyncError(err.message);
       }
-    });
+    );
 
-    const unsubscribe = cloudRepository.subscribeAuth((fbUser) => {
+    const unsubAuth = cloudRepository.subscribeAuth((fbUser) => {
       if (!fbUser) {
-        // Keep local demo session if user explicitly signed in via offline demo fallback
+        // Keep local demo session only if user explicitly signed in via offline demo fallback
         setCurrentUser((prev) => (prev?.provider === 'demo' ? prev : null));
         return;
       }
@@ -170,55 +243,78 @@ export default function App() {
             ? 'google'
             : 'password'
         )
-        .then(async (profile) => {
+        .then((profile) => {
           if (cancelled) return;
           appRepository.saveUserSession(profile);
           setCurrentUser(profile);
-
-          const isPrivileged =
-            profile.role === 'owner' ||
-            profile.role === 'admin' ||
-            profile.email.toLowerCase() === PRIMARY_OWNER_EMAIL;
-
-          if (isPrivileged) {
-            const [allBookings, cloudAdmins] = await Promise.all([
-              cloudRepository.fetchAllBookings(),
-              cloudRepository.fetchAdmins(),
-            ]);
-            if (cancelled) return;
-            if (allBookings) {
-              setDb((prev) => ({
-                ...prev,
-                bookings: allBookings,
-                updatedAt: new Date().toISOString(),
-              }));
-            }
-            if (cloudAdmins && cloudAdmins.length > 0) {
-              setAdmins(cloudAdmins);
-            }
-          } else {
-            const myBookings = await cloudRepository.fetchUserBookings(profile.uid);
-            if (!cancelled && myBookings) {
-              setDb((prev) => {
-                const map = new Map<string, Booking>();
-                for (const b of prev.bookings) map.set(b.id, b);
-                for (const b of myBookings) map.set(b.id, b);
-                return {
-                  ...prev,
-                  bookings: Array.from(map.values()),
-                  updatedAt: new Date().toISOString(),
-                };
-              });
-            }
-          }
         });
     });
 
     return () => {
       cancelled = true;
-      unsubscribe();
+      unsubCatalog();
+      unsubAuth();
     };
   }, []);
+
+  // Real-time user & admin bookings + admin list sync
+  useEffect(() => {
+    if (!cloudRepository.isEnabled() || !currentUser || currentUser.provider === 'demo') {
+      return;
+    }
+
+    const isPrivileged =
+      currentUser.role === 'owner' ||
+      currentUser.role === 'admin' ||
+      currentUser.email.toLowerCase() === PRIMARY_OWNER_EMAIL ||
+      isAdminUser;
+
+    if (isPrivileged) {
+      const unsubBookings = cloudRepository.subscribeAllBookings(
+        (allBookings) => {
+          setCloudSyncError(null);
+          setDb((prev) => ({
+            ...prev,
+            bookings: allBookings,
+            updatedAt: new Date().toISOString(),
+          }));
+        },
+        (err) => setCloudSyncError(err.message)
+      );
+
+      const unsubAdmins = cloudRepository.subscribeAdmins(
+        (cloudAdmins) => {
+          if (cloudAdmins.length > 0) setAdmins(cloudAdmins);
+        },
+        (err) => setCloudSyncError(err.message)
+      );
+
+      return () => {
+        unsubBookings();
+        unsubAdmins();
+      };
+    }
+
+    const unsubMyBookings = cloudRepository.subscribeUserBookings(
+      currentUser.uid,
+      (myBookings) => {
+        setDb((prev) => {
+          const map = new Map<string, Booking>();
+          for (const b of prev.bookings) map.set(b.id, b);
+          for (const b of myBookings) map.set(b.id, b);
+          return {
+            ...prev,
+            bookings: Array.from(map.values()),
+            updatedAt: new Date().toISOString(),
+          };
+        });
+      }
+    );
+
+    return () => {
+      unsubMyBookings();
+    };
+  }, [currentUser?.uid, currentUser?.email, currentUser?.role, currentUser?.provider, isAdminUser]);
 
   const handleInstallAction = async () => {
     if (isInstallable) {
@@ -245,24 +341,9 @@ export default function App() {
         setAuthPromptMessage('');
         return { ok: true };
       } catch (err) {
+        // When Firebase IS configured, never silently downgrade to a local-only demo owner session
+        // (that previously caused admin car edits to never sync to users on other devices).
         const msg = err instanceof Error ? err.message : String(err);
-        // Allow local demo owner login only if Firebase Auth isn't configured with user yet
-        if (cleanEmail === DEMO_ADMIN_EMAIL && password === DEMO_ADMIN_PASS) {
-          const demoOwner: UserProfile = {
-            uid: 'demo-owner',
-            email: DEMO_ADMIN_EMAIL,
-            displayName: 'Ever New EV Owner',
-            photoUrl: DEFAULT_USER_AVATAR_URL,
-            role: 'owner',
-            provider: 'demo',
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          };
-          appRepository.saveUserSession(demoOwner);
-          setCurrentUser(demoOwner);
-          setAuthPromptMessage('');
-          return { ok: true };
-        }
         return { ok: false, error: msg };
       }
     }
@@ -487,9 +568,9 @@ export default function App() {
     );
   };
 
-  // --- Booking handlers (transactional on Firestore Spark) ---
+  // --- Booking handlers (awaited atomic transactions on Firestore Spark) ---
 
-  const handleConfirmSeatBooking = (payload: {
+  const handleConfirmSeatBooking = async (payload: {
     trip: Trip;
     seatIds: string[];
     passengerName: string;
@@ -498,13 +579,24 @@ export default function App() {
     dropoffPoint: string;
     paymentMethod: PaymentMethod;
     paymentNote: string;
-  }): { ok: boolean; error?: string } => {
+  }): Promise<{ ok: boolean; error?: string }> => {
     if (!currentUser) {
       handleRequireAuth(
         lang === 'my' ? 'ထိုင်ခုံလက်မှတ်' : `${payload.seatIds.length} seat(s)`
       );
       return { ok: false, error: 'Please sign in or create an account to book.' };
     }
+    const cleanPhone = payload.passengerPhone.trim();
+    if (cleanPhone.length < 6) {
+      return {
+        ok: false,
+        error:
+          lang === 'my'
+            ? 'ဖုန်းနံပါတ် အနည်းဆုံး ၆ လုံး ထည့်သွင်းပါ။'
+            : 'Please enter a valid phone number (at least 6 digits).',
+      };
+    }
+
     const vehicle = db.vehicles.find((v) => v.id === payload.trip.vehicleId);
     if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
 
@@ -528,22 +620,35 @@ export default function App() {
       type: 'seat',
       route: payload.trip.route,
       date: payload.trip.date,
-      time: payload.trip.departureTime,
+      time: normalizeTimeHHmm(payload.trip.departureTime),
       tripId: payload.trip.id,
       vehicleId: vehicle.id,
       seatIds: payload.seatIds,
-      passengerName: payload.passengerName,
-      passengerPhone: payload.passengerPhone,
-      pickupPoint: payload.pickupPoint,
-      dropoffPoint: payload.dropoffPoint,
+      passengerName: payload.passengerName.trim(),
+      passengerPhone: cleanPhone,
+      pickupPoint: payload.pickupPoint.trim(),
+      dropoffPoint: payload.dropoffPoint.trim(),
       paymentMethod: payload.paymentMethod,
-      paymentNote: payload.paymentNote || undefined,
+      paymentNote: payload.paymentNote.trim() || undefined,
+      paymentStatus: 'unpaid',
       totalFareMmk: totalFare,
       status: 'Confirmed',
-      userId: currentUser?.uid,
-      userEmail: currentUser?.email,
+      userId: currentUser.uid,
+      userEmail: currentUser.email,
       createdAt: new Date().toISOString(),
     };
+
+    if (cloudRepository.isEnabled() && currentUser.provider !== 'demo') {
+      try {
+        await cloudRepository.createSeatBookingTx(booking, payload.trip.id);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Booking failed to save. Please try again.';
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
 
     setDb((prev) => ({
       ...prev,
@@ -560,18 +665,12 @@ export default function App() {
       ),
     }));
 
-    if (cloudRepository.isEnabled()) {
-      void cloudRepository
-        .createSeatBookingTx(booking, payload.trip.id)
-        .catch(() => {});
-    }
-
     setSelectedTripId(null);
-    setConfirmedBooking(booking);
+    setTicketModalState({ booking, mode: 'confirmed' });
     return { ok: true };
   };
 
-  const handleConfirmCharterBooking = (payload: {
+  const handleConfirmCharterBooking = async (payload: {
     vehicle: Vehicle;
     route: RouteId;
     date: string;
@@ -582,15 +681,27 @@ export default function App() {
     dropoffPoint: string;
     paymentMethod: PaymentMethod;
     paymentNote: string;
-  }): { ok: boolean; error?: string } => {
+  }): Promise<{ ok: boolean; error?: string }> => {
     if (!currentUser) {
       handleRequireAuth(payload.vehicle.model);
       return { ok: false, error: 'Please sign in or create an account to book.' };
     }
+    const cleanPhone = payload.passengerPhone.trim();
+    if (cleanPhone.length < 6) {
+      return {
+        ok: false,
+        error:
+          lang === 'my'
+            ? 'ဖုန်းနံပါတ် အနည်းဆုံး ၆ လုံး ထည့်သွင်းပါ။'
+            : 'Please enter a valid phone number (at least 6 digits).',
+      };
+    }
+
+    const normalizedTime = normalizeTimeHHmm(payload.time);
     const availability = checkVehicleCharterAvailability(
       payload.vehicle.id,
       payload.date,
-      payload.time,
+      normalizedTime,
       db.trips,
       db.bookings
     );
@@ -607,21 +718,34 @@ export default function App() {
       type: 'charter',
       route: payload.route,
       date: payload.date,
-      time: payload.time,
+      time: normalizedTime,
       vehicleId: payload.vehicle.id,
       seatIds: [],
-      passengerName: payload.passengerName,
-      passengerPhone: payload.passengerPhone,
-      pickupPoint: payload.pickupPoint,
-      dropoffPoint: payload.dropoffPoint,
+      passengerName: payload.passengerName.trim(),
+      passengerPhone: cleanPhone,
+      pickupPoint: payload.pickupPoint.trim(),
+      dropoffPoint: payload.dropoffPoint.trim(),
       paymentMethod: payload.paymentMethod,
-      paymentNote: payload.paymentNote || undefined,
+      paymentNote: payload.paymentNote.trim() || undefined,
+      paymentStatus: 'unpaid',
       totalFareMmk: payload.vehicle.charterPriceMmk,
       status: 'Confirmed',
-      userId: currentUser?.uid,
-      userEmail: currentUser?.email,
+      userId: currentUser.uid,
+      userEmail: currentUser.email,
       createdAt: new Date().toISOString(),
     };
+
+    if (cloudRepository.isEnabled() && currentUser.provider !== 'demo') {
+      try {
+        await cloudRepository.createCharterBookingTx(booking, payload.vehicle.id);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Charter failed to save. Please try again.';
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
 
     setDb((prev) => ({
       ...prev,
@@ -646,20 +770,26 @@ export default function App() {
       ),
     }));
 
-    if (cloudRepository.isEnabled()) {
-      void cloudRepository
-        .createCharterBookingTx(booking, payload.vehicle.id)
-        .catch(() => {});
-    }
-
-    setConfirmedBooking(booking);
+    setTicketModalState({ booking, mode: 'confirmed' });
     return { ok: true };
   };
 
-  // --- Admin handlers ---
+  // --- Admin handlers (awaited Firestore mutations + error surfacing + cross-device fleet seeding) ---
 
-  const handleUpdateBookingStatus = (booking: Booking, status: BookingStatus) => {
+  const formatSyncErr = (err: unknown, fallback: string) =>
+    err instanceof Error ? err.message : fallback;
+
+  const handleUpdateBookingStatus = async (
+    booking: Booking,
+    status: BookingStatus
+  ): Promise<AdminMutationResult> => {
     const isCancelling = status === 'Cancelled' && booking.status !== 'Cancelled';
+    const isReleasingCharter =
+      booking.type === 'charter' &&
+      (status === 'Cancelled' || status === 'Completed') &&
+      booking.status !== 'Cancelled' &&
+      booking.status !== 'Completed';
+
     setDb((prev) => ({
       ...prev,
       bookings: prev.bookings.map((b) =>
@@ -678,126 +808,413 @@ export default function App() {
                 : tr
             )
           : prev.trips,
-      vehicles:
-        isCancelling && booking.type === 'charter'
-          ? prev.vehicles.map((v) =>
-              v.id === booking.vehicleId
-                ? {
-                    ...v,
-                    activeSlots: (v.activeSlots ?? []).filter(
-                      (s) => s.bookingId !== booking.id
-                    ),
-                  }
-                : v
-            )
-          : prev.vehicles,
+      vehicles: isReleasingCharter
+        ? prev.vehicles.map((v) =>
+            v.id === booking.vehicleId
+              ? {
+                  ...v,
+                  activeSlots: (v.activeSlots ?? []).filter(
+                    (s) => s.bookingId !== booking.id
+                  ),
+                }
+              : v
+          )
+        : prev.vehicles,
     }));
 
-    if (cloudRepository.isEnabled()) {
-      void cloudRepository.updateBookingStatusTx(booking, status).catch(() => {});
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        await cloudRepository.updateBookingStatusTx(booking, status);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Could not update booking status in Firestore.');
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
     }
+    return { ok: true };
   };
 
-  const handleAddVehicle = (vehicle: Vehicle) => {
-    setDb((prev) => ({ ...prev, vehicles: [...prev.vehicles, vehicle] }));
-    if (cloudRepository.isEnabled()) {
-      void cloudRepository.saveVehicle(vehicle).catch(() => {});
+  const handleConfirmPayment = async (
+    booking: Booking
+  ): Promise<AdminMutationResult> => {
+    const adminEmail = currentUser?.email ?? PRIMARY_OWNER_EMAIL;
+    const optimisticPaidAt = new Date().toISOString();
+    const optimisticStatus: BookingStatus =
+      booking.status === 'Pending' ? 'Confirmed' : booking.status;
+
+    setDb((prev) => ({
+      ...prev,
+      bookings: prev.bookings.map((b) =>
+        b.id === booking.id
+          ? {
+              ...b,
+              paymentStatus: 'paid',
+              paidAt: optimisticPaidAt,
+              paidConfirmedBy: adminEmail,
+              status: optimisticStatus,
+            }
+          : b
+      ),
+    }));
+
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        const confirmed = await cloudRepository.confirmBookingPayment(booking, adminEmail);
+        setCloudSyncError(null);
+        setDb((prev) => ({
+          ...prev,
+          bookings: prev.bookings.map((b) =>
+            b.id === booking.id
+              ? {
+                  ...b,
+                  paymentStatus: 'paid',
+                  paidAt: confirmed.paidAt,
+                  paidConfirmedBy: adminEmail,
+                  status: confirmed.nextStatus,
+                }
+              : b
+          ),
+        }));
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Could not confirm payment in Firestore.');
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
     }
+    return { ok: true };
   };
 
-  const handleUpdateVehicle = (vehicle: Vehicle) => {
+  const handleAddVehicle = async (vehicle: Vehicle): Promise<AdminMutationResult> => {
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        await cloudRepository.saveVehicle(vehicle);
+        cloudVehiclesSyncedRef.current = true;
+        setIsCloudCatalogEmpty(false);
+        setCarsSyncError(null);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Failed to save vehicle to Firestore.');
+        setCarsSyncError(msg);
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
+    setDb((prev) => ({
+      ...prev,
+      vehicles: [...prev.vehicles.filter((v) => v.id !== vehicle.id), vehicle],
+    }));
+    return { ok: true };
+  };
+
+  const handleUpdateVehicle = async (vehicle: Vehicle): Promise<AdminMutationResult> => {
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        await cloudRepository.saveVehicle(vehicle);
+        cloudVehiclesSyncedRef.current = true;
+        setIsCloudCatalogEmpty(false);
+        setCarsSyncError(null);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Failed to update vehicle in Firestore.');
+        setCarsSyncError(msg);
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
     setDb((prev) => ({
       ...prev,
       vehicles: prev.vehicles.map((v) => (v.id === vehicle.id ? vehicle : v)),
     }));
-    if (cloudRepository.isEnabled()) {
-      void cloudRepository.saveVehicle(vehicle).catch(() => {});
-    }
+    return { ok: true };
   };
 
-  const handleDeleteVehicle = (vehicleId: string) => {
+  const handleDeleteVehicle = async (vehicleId: string): Promise<AdminMutationResult> => {
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        await cloudRepository.deleteVehicle(vehicleId);
+        setCarsSyncError(null);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Failed to delete vehicle in Firestore.');
+        setCarsSyncError(msg);
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
     setDb((prev) => ({
       ...prev,
       vehicles: prev.vehicles.filter((v) => v.id !== vehicleId),
     }));
-    if (cloudRepository.isEnabled()) {
-      void cloudRepository.deleteVehicle(vehicleId).catch(() => {});
-    }
+    return { ok: true };
   };
 
-  const handlePublishTrip = (trip: Trip) => {
-    setDb((prev) => ({ ...prev, trips: [...prev.trips, trip] }));
-    if (cloudRepository.isEnabled()) {
-      void cloudRepository.saveTrip(trip).catch(() => {});
-    }
-  };
+  const handlePublishTrip = async (trip: Trip): Promise<AdminMutationResult> => {
+    const normalizedTrip: Trip = { ...trip, departureTime: normalizeTimeHHmm(trip.departureTime) };
+    const nextTrips = [...db.trips.filter((tr) => tr.id !== normalizedTrip.id), normalizedTrip];
+    const targetVeh = db.vehicles.find((v) => v.id === normalizedTrip.vehicleId);
+    const updatedSlots = targetVeh
+      ? syncVehicleActiveSlots(targetVeh, nextTrips, db.bookings)
+      : undefined;
 
-  const handleDeleteTrip = (tripId: string) => {
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        await cloudRepository.saveTrip(normalizedTrip);
+        if (targetVeh && updatedSlots) {
+          await cloudRepository.syncVehicleActiveSlots(targetVeh.id, updatedSlots);
+        }
+        cloudTripsSyncedRef.current = true;
+        setTripsSyncError(null);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Failed to publish trip to Firestore.');
+        setTripsSyncError(msg);
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
     setDb((prev) => ({
       ...prev,
-      trips: prev.trips.filter((tr) => tr.id !== tripId),
+      trips: nextTrips,
+      vehicles: prev.vehicles.map((v) =>
+        v.id === normalizedTrip.vehicleId && updatedSlots
+          ? { ...v, activeSlots: updatedSlots }
+          : v
+      ),
     }));
-    if (cloudRepository.isEnabled()) {
-      void cloudRepository.deleteTrip(tripId).catch(() => {});
-    }
+    return { ok: true };
   };
 
-  const handleAddAdmin = async (
-    admin: AdminAccount
-  ): Promise<{ ok: boolean; error?: string }> => {
+  const handleUpdateTrip = async (trip: Trip): Promise<AdminMutationResult> => {
+    const normalizedTrip: Trip = { ...trip, departureTime: normalizeTimeHHmm(trip.departureTime) };
+    const nextTrips = db.trips.map((tr) => (tr.id === normalizedTrip.id ? normalizedTrip : tr));
+    const targetVeh = db.vehicles.find((v) => v.id === normalizedTrip.vehicleId);
+    const updatedSlots = targetVeh
+      ? syncVehicleActiveSlots(targetVeh, nextTrips, db.bookings)
+      : undefined;
+
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        await cloudRepository.saveTrip(normalizedTrip);
+        if (targetVeh && updatedSlots) {
+          await cloudRepository.syncVehicleActiveSlots(targetVeh.id, updatedSlots);
+        }
+        cloudTripsSyncedRef.current = true;
+        setTripsSyncError(null);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Failed to update trip in Firestore.');
+        setTripsSyncError(msg);
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
+    setDb((prev) => ({
+      ...prev,
+      trips: nextTrips,
+      vehicles: prev.vehicles.map((v) =>
+        v.id === normalizedTrip.vehicleId && updatedSlots
+          ? { ...v, activeSlots: updatedSlots }
+          : v
+      ),
+    }));
+    return { ok: true };
+  };
+
+  const handleAdminSellSeats = async (payload: {
+    trip: Trip;
+    seatIds: string[];
+    passengerName: string;
+    passengerPhone: string;
+    pickupPoint: string;
+    dropoffPoint: string;
+    paymentMethod: PaymentMethod;
+    paymentNote: string;
+    markAsPaid: boolean;
+  }): Promise<AdminMutationResult> => {
+    const vehicle = db.vehicles.find((v) => v.id === payload.trip.vehicleId);
+    if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
+
+    const check = canBookSeats(
+      payload.trip,
+      payload.seatIds,
+      db.bookings,
+      vehicle.layout
+    );
+    if (!check.ok) {
+      return { ok: false, error: check.reason ?? 'Selected seats are no longer available.' };
+    }
+
+    const totalFare = calculateSeatsTotal(
+      payload.seatIds,
+      vehicle.layout,
+      payload.trip.pricing
+    );
+    const nowIso = new Date().toISOString();
+    const adminEmail = currentUser?.email ?? PRIMARY_OWNER_EMAIL;
+
+    const booking: Booking = {
+      id: `bk-${Date.now()}`,
+      referenceCode: generateReferenceCode('EVS'),
+      type: 'seat',
+      route: payload.trip.route,
+      date: payload.trip.date,
+      time: payload.trip.departureTime,
+      tripId: payload.trip.id,
+      vehicleId: vehicle.id,
+      seatIds: payload.seatIds,
+      passengerName: payload.passengerName,
+      passengerPhone: payload.passengerPhone,
+      pickupPoint: payload.pickupPoint,
+      dropoffPoint: payload.dropoffPoint,
+      paymentMethod: payload.paymentMethod,
+      paymentNote: payload.paymentNote || undefined,
+      paymentStatus: payload.markAsPaid ? 'paid' : 'unpaid',
+      paidAt: payload.markAsPaid ? nowIso : undefined,
+      paidConfirmedBy: payload.markAsPaid ? adminEmail : undefined,
+      totalFareMmk: totalFare,
+      status: 'Confirmed',
+      userId: 'counter-walkin',
+      createdAt: nowIso,
+    };
+
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        await cloudRepository.createSeatBookingTx(booking, payload.trip.id);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Could not save counter seat sale to Firestore.');
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
+    setDb((prev) => ({
+      ...prev,
+      bookings: [booking, ...prev.bookings],
+      trips: prev.trips.map((tr) =>
+        tr.id === payload.trip.id
+          ? {
+              ...tr,
+              bookedSeatIds: Array.from(
+                new Set([...(tr.bookedSeatIds ?? []), ...payload.seatIds])
+              ),
+            }
+          : tr
+      ),
+    }));
+
+    return { ok: true };
+  };
+
+  const handleDeleteTrip = async (tripId: string): Promise<AdminMutationResult> => {
+    const removedTrip = db.trips.find((tr) => tr.id === tripId);
+    const nextTrips = db.trips.filter((tr) => tr.id !== tripId);
+    const targetVeh = removedTrip
+      ? db.vehicles.find((v) => v.id === removedTrip.vehicleId)
+      : undefined;
+    const updatedSlots = targetVeh
+      ? syncVehicleActiveSlots(targetVeh, nextTrips, db.bookings)
+      : undefined;
+
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        await cloudRepository.deleteTrip(tripId);
+        if (targetVeh && updatedSlots) {
+          await cloudRepository.syncVehicleActiveSlots(targetVeh.id, updatedSlots);
+        }
+        setTripsSyncError(null);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Failed to delete trip in Firestore.');
+        setTripsSyncError(msg);
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
+    setDb((prev) => ({
+      ...prev,
+      trips: nextTrips,
+      vehicles: prev.vehicles.map((v) => ({
+        ...v,
+        activeSlots:
+          targetVeh && v.id === targetVeh.id && updatedSlots
+            ? updatedSlots
+            : syncVehicleActiveSlots(v, nextTrips, prev.bookings),
+      })),
+    }));
+    return { ok: true };
+  };
+
+  const handleAddAdmin = async (admin: AdminAccount): Promise<AdminMutationResult> => {
     const emailLower = admin.email.toLowerCase();
     setAdmins((prev) => {
       const rest = prev.filter((a) => a.email.toLowerCase() !== emailLower);
       return [...rest, { ...admin, email: emailLower }];
     });
-    if (cloudRepository.isEnabled()) {
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
       try {
         await cloudRepository.saveAdmin(admin);
       } catch (err) {
         return {
           ok: false,
-          error: err instanceof Error ? err.message : 'Failed to save admin.',
+          error: formatSyncErr(err, 'Failed to save admin.'),
         };
       }
     }
     return { ok: true };
   };
 
-  const handleDeleteAdmin = async (
-    email: string
-  ): Promise<{ ok: boolean; error?: string }> => {
+  const handleDeleteAdmin = async (email: string): Promise<AdminMutationResult> => {
     const emailLower = email.toLowerCase();
     if (emailLower === PRIMARY_OWNER_EMAIL) {
       return { ok: false, error: 'Primary owner cannot be removed.' };
     }
     setAdmins((prev) => prev.filter((a) => a.email.toLowerCase() !== emailLower));
-    if (cloudRepository.isEnabled()) {
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
       try {
         await cloudRepository.deleteAdmin(emailLower);
       } catch (err) {
         return {
           ok: false,
-          error: err instanceof Error ? err.message : 'Failed to remove admin.',
+          error: formatSyncErr(err, 'Failed to remove admin.'),
         };
       }
     }
     return { ok: true };
   };
 
-  const handleSeedInitialData = async (): Promise<{ ok: boolean; error?: string }> => {
+  const handleSeedInitialData = async (): Promise<AdminMutationResult> => {
     const seed = buildSeedDatabase();
-    if (cloudRepository.isEnabled()) {
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
       try {
         await cloudRepository.seedInitialData(seed);
+        cloudVehiclesSyncedRef.current = true;
+        cloudTripsSyncedRef.current = true;
+        setIsCloudCatalogEmpty(false);
+        setCloudSyncError(null);
       } catch (err) {
-        return {
-          ok: false,
-          error: err instanceof Error ? err.message : 'Seed failed.',
-        };
+        const msg = formatSyncErr(err, 'Seed failed.');
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
       }
     }
     setDb(seed);
     return { ok: true };
+  };
+
+  const handleAddExpense = (entry: ExpenseEntry) => {
+    setExpenses((prev) => [entry, ...prev]);
+  };
+
+  const handleDeleteExpense = (id: string) => {
+    setExpenses((prev) => prev.filter((e) => e.id !== id));
   };
 
   const handleResetDemo = () => {
@@ -811,39 +1228,68 @@ export default function App() {
     setActiveTab(tab);
   };
 
-  const navItems: { id: AppTab; label: string; icon: React.ReactNode }[] = [
+  const activeUserOrdersCount = useMemo(() => {
+    if (!currentUser) return 0;
+    const emailLower = currentUser.email.toLowerCase();
+    return db.bookings.filter(
+      (b) =>
+        (b.userId === currentUser.uid ||
+          (b.userEmail && b.userEmail.toLowerCase() === emailLower)) &&
+        (b.status === 'Pending' || b.status === 'Confirmed' || b.status === 'Picked Up')
+    ).length;
+  }, [db.bookings, currentUser]);
+
+  const navItems: { id: AppTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'book', label: t.nav.book, icon: <CarSeatIcon className="h-5 w-5" /> },
     { id: 'charter', label: t.nav.charter, icon: <KeyRound className="h-5 w-5" /> },
-    { id: 'fleet', label: t.nav.fleet, icon: <CarFront className="h-5 w-5" /> },
+    {
+      id: 'orders',
+      label: t.nav.orders,
+      icon: <ClipboardList className="h-5 w-5" />,
+      badge: activeUserOrdersCount,
+    },
     { id: 'profile', label: t.nav.profile, icon: <UserRound className="h-5 w-5" /> },
   ];
 
-  const ticketVehicle = confirmedBooking
-    ? db.vehicles.find((v) => v.id === confirmedBooking.vehicleId)
+  // Keep modal booking synchronized with live db.bookings (e.g. if admin confirms payment while open)
+  const activeTicketBooking = useMemo(() => {
+    if (!ticketModalState) return null;
+    return (
+      db.bookings.find((b) => b.id === ticketModalState.booking.id) ??
+      ticketModalState.booking
+    );
+  }, [ticketModalState, db.bookings]);
+
+  const ticketVehicle = activeTicketBooking
+    ? db.vehicles.find((v) => v.id === activeTicketBooking.vehicleId)
     : undefined;
 
+  const userInitials = currentUser
+    ? (currentUser.displayName || currentUser.email || 'E').slice(0, 2).toUpperCase()
+    : '';
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F8FA] text-[#0F172A] dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
+    <div className="min-h-screen flex flex-col bg-[#F5F6FA] text-[#1E2538] dark:bg-[#0B101B] dark:text-slate-100 transition-colors duration-200">
       <OfflineBar isOnline={isOnline} t={t} />
 
-      {/* Clean Minimal Header */}
-      <header className="sticky top-0 z-30 h-14 sm:h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 transition-colors duration-200">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
+      {/* Floating Liquid-Glass Transparent Yellow Header */}
+      <div className="sticky top-0 z-30 px-2.5 sm:px-4 pt-2.5 pointer-events-none">
+        <header className="pointer-events-auto max-w-7xl mx-auto h-14 sm:h-16 rounded-2xl liquid-glass-yellow px-3.5 sm:px-5 flex items-center justify-between gap-3 sm:gap-6 transition-all duration-200">
           <button
             type="button"
             onClick={() => handleSelectNav('book')}
-            className="flex items-center gap-2.5 shrink-0 cursor-pointer interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded-xl"
+            className="flex items-center gap-2.5 shrink-0 cursor-pointer interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E2538] rounded-xl"
           >
             <BrandLogo size="sm" />
-            <span className="font-display text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+            <span className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#1E2538] whitespace-nowrap">
               Ever New EV
             </span>
           </button>
 
-          {/* Desktop Nav (NO Staff Admin tab — Profile replaces it!) */}
+          {/* Desktop Nav */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl text-sm font-bold"
+            className="hidden md:flex items-center gap-1 bg-white/35 p-1 rounded-2xl text-sm font-bold backdrop-blur-sm"
           >
             {navItems.map((item) => {
               const active = !adminOpen && activeTab === item.id;
@@ -852,48 +1298,74 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectNav(item.id)}
-                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer interactive-press ${
+                  className={`relative inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer interactive-press ${
                     active || (adminOpen && item.id === 'profile')
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
+                      : 'text-[#1E2538]/85 hover:text-[#1E2538] hover:bg-white/40'
                   }`}
                 >
                   <span className="inline-flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">
                     {item.icon}
                   </span>
                   <span>{item.label}</span>
+                  {item.badge && item.badge > 0 ? (
+                    <span className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white tabular-nums">
+                      {item.badge}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
           </nav>
 
+          {/* Top-Right Actions: Install App + Simple Avatar-Only Profile Circle */}
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setLang((prev) => (prev === 'my' ? 'en' : 'my'))}
-              aria-label="Toggle language between Myanmar and English"
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-2.5 text-xs font-bold text-slate-800 dark:text-slate-100 transition-colors interactive-press whitespace-nowrap cursor-pointer"
-            >
-              <Globe className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>{lang === 'my' ? 'EN' : 'MM'}</span>
-            </button>
-
             {!isInstalled && (
               <button
                 type="button"
                 onClick={handleInstallAction}
-                className="min-h-[36px] hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/70 border border-emerald-200 dark:border-emerald-800/70 px-3 text-xs font-bold text-emerald-800 dark:text-emerald-300 transition-colors interactive-press whitespace-nowrap cursor-pointer"
+                className="min-h-[36px] hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 px-3 text-xs font-extrabold text-[#FFCE00] transition-colors interactive-press whitespace-nowrap cursor-pointer shadow-xs"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>{lang === 'my' ? 'Install' : 'Install App'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => handleSelectNav('profile')}
+              aria-label={
+                currentUser
+                  ? `${currentUser.displayName} profile`
+                  : lang === 'my'
+                    ? 'အကောင့်ဝင်ရောက်ရန်'
+                    : 'Sign in / Profile'
+              }
+              className="h-9 w-9 rounded-full overflow-hidden flex items-center justify-center shrink-0 cursor-pointer interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E2538] bg-[#1E2538] text-[#FFCE00]"
+            >
+              {currentUser ? (
+                headerAvatarFailed ? (
+                  <span className="text-xs font-extrabold">{userInitials}</span>
+                ) : (
+                  <img
+                    src={currentUser.photoUrl || DEFAULT_USER_AVATAR_URL}
+                    alt={currentUser.displayName}
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    onError={() => setHeaderAvatarFailed(true)}
+                    className="h-full w-full object-cover"
+                  />
+                )
+              ) : (
+                <UserRound className="h-4.5 w-4.5" />
+              )}
+            </button>
           </div>
-        </div>
-      </header>
+        </header>
+      </div>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 md:pb-12 space-y-5">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-4 pb-28 md:pb-12 space-y-5">
         <PWAInlineNotice
           visible={!isInstalled && !bannerDismissed && !adminOpen && activeTab !== 'profile'}
           t={t}
@@ -901,153 +1373,175 @@ export default function App() {
           onDismiss={() => setBannerDismissed(true)}
         />
 
-        {adminOpen && isAdminUser && currentUser ? (
-          <div key="admin-view" className="animate-view-in">
-            <AdminDashboardView
-              currentUser={currentUser}
-              db={db}
-              admins={admins}
-              lang={lang}
-              t={t}
-              onBackToProfile={() => {
-                setAdminOpen(false);
-                setActiveTab('profile');
-              }}
-              onLogout={handleSignOut}
-              onUpdateBookingStatus={handleUpdateBookingStatus}
-              onAddVehicle={handleAddVehicle}
-              onUpdateVehicle={handleUpdateVehicle}
-              onDeleteVehicle={handleDeleteVehicle}
-              onPublishTrip={handlePublishTrip}
-              onDeleteTrip={handleDeleteTrip}
-              onAddAdmin={handleAddAdmin}
-              onDeleteAdmin={handleDeleteAdmin}
-              onSeedInitialData={handleSeedInitialData}
-              onReplaceDatabase={setDb}
-              onResetDemo={handleResetDemo}
-            />
-          </div>
-        ) : (
-          <div key={activeTab} className="animate-view-in">
-            {activeTab === 'book' && (
-              <BookSeatView
-                route={seatRoute}
-                date={seatDate}
-                trips={db.trips}
-                vehicles={db.vehicles}
-                bookings={db.bookings}
-                selectedTripId={selectedTripId}
+        <Suspense fallback={<ViewFallback />}>
+          {adminOpen && isAdminUser && currentUser ? (
+            <div key="admin-view" className="animate-view-in">
+              <AdminDashboardView
                 currentUser={currentUser}
+                db={db}
+                admins={admins}
+                expenses={expenses}
                 lang={lang}
                 t={t}
-                onChangeRoute={setSeatRoute}
-                onChangeDate={setSeatDate}
-                onSelectTrip={setSelectedTripId}
-                onSwitchToCharter={() => setActiveTab('charter')}
-                onRequireAuth={handleRequireAuth}
-                onConfirmSeatBooking={handleConfirmSeatBooking}
+                cloudSyncError={carsSyncError || tripsSyncError || cloudSyncError}
+                isCloudCatalogEmpty={isCloudCatalogEmpty}
+                onBackToProfile={() => {
+                  setAdminOpen(false);
+                  setActiveTab('profile');
+                }}
+                onLogout={handleSignOut}
+                onUpdateBookingStatus={handleUpdateBookingStatus}
+                onConfirmPayment={handleConfirmPayment}
+                onInspectBooking={(b) => setTicketModalState({ booking: b, mode: 'detail' })}
+                onAddVehicle={handleAddVehicle}
+                onUpdateVehicle={handleUpdateVehicle}
+                onDeleteVehicle={handleDeleteVehicle}
+                onPublishTrip={handlePublishTrip}
+                onUpdateTrip={handleUpdateTrip}
+                onAdminSellSeats={handleAdminSellSeats}
+                onDeleteTrip={handleDeleteTrip}
+                onAddExpense={handleAddExpense}
+                onDeleteExpense={handleDeleteExpense}
+                onAddAdmin={handleAddAdmin}
+                onDeleteAdmin={handleDeleteAdmin}
+                onSeedInitialData={handleSeedInitialData}
+                onReplaceDatabase={setDb}
+                onResetDemo={handleResetDemo}
               />
-            )}
+            </div>
+          ) : (
+            <div key={activeTab} className="animate-view-in">
+              {activeTab === 'book' && (
+                <BookSeatView
+                  route={seatRoute}
+                  date={seatDate}
+                  trips={db.trips}
+                  vehicles={db.vehicles}
+                  bookings={db.bookings}
+                  selectedTripId={selectedTripId}
+                  currentUser={currentUser}
+                  lang={lang}
+                  t={t}
+                  onChangeRoute={setSeatRoute}
+                  onChangeDate={setSeatDate}
+                  onSelectTrip={setSelectedTripId}
+                  onSwitchToCharter={() => setActiveTab('charter')}
+                  onRequireAuth={handleRequireAuth}
+                  onConfirmSeatBooking={handleConfirmSeatBooking}
+                />
+              )}
 
-            {activeTab === 'charter' && (
-              <CharterCarView
-                route={charterRoute}
-                date={charterDate}
-                time={charterTime}
-                vehicles={db.vehicles}
-                trips={db.trips}
-                bookings={db.bookings}
-                currentUser={currentUser}
-                lang={lang}
-                t={t}
-                onChangeRoute={setCharterRoute}
-                onChangeDate={setCharterDate}
-                onChangeTime={setCharterTime}
-                onRequireAuth={handleRequireAuth}
-                onConfirmCharterBooking={handleConfirmCharterBooking}
-              />
-            )}
+              {activeTab === 'charter' && (
+                <CharterCarView
+                  route={charterRoute}
+                  date={charterDate}
+                  time={charterTime}
+                  vehicles={db.vehicles}
+                  trips={db.trips}
+                  bookings={db.bookings}
+                  currentUser={currentUser}
+                  lang={lang}
+                  t={t}
+                  onChangeRoute={setCharterRoute}
+                  onChangeDate={setCharterDate}
+                  onChangeTime={setCharterTime}
+                  onRequireAuth={handleRequireAuth}
+                  onConfirmCharterBooking={handleConfirmCharterBooking}
+                />
+              )}
 
-            {activeTab === 'fleet' && (
-              <FleetView
-                vehicles={db.vehicles}
-                lang={lang}
-                t={t}
-                onJumpToCharter={() => setActiveTab('charter')}
-              />
-            )}
+              {activeTab === 'orders' && (
+                <OrdersView
+                  currentUser={currentUser}
+                  bookings={db.bookings}
+                  vehicles={db.vehicles}
+                  lang={lang}
+                  t={t}
+                  onSelectBooking={(booking) =>
+                    setTicketModalState({ booking, mode: 'detail' })
+                  }
+                  onGoToBookSeat={() => setActiveTab('book')}
+                  onGoToCharter={() => setActiveTab('charter')}
+                  onGoToSignIn={() => handleGoToAuth('signin')}
+                />
+              )}
 
-            {activeTab === 'profile' && (
-              <ProfileView
-                currentUser={currentUser}
-                isAdminUser={isAdminUser}
-                bookings={db.bookings}
-                vehicles={db.vehicles}
-                lang={lang}
-                t={t}
-                theme={theme}
-                initialAuthMode={profileAuthMode}
-                authPromptMessage={authPromptMessage}
-                onToggleTheme={setTheme}
-                onOpenIntro={() => setOnboardingOpen(true)}
-                onEmailSignIn={handleEmailSignIn}
-                onEmailRegister={handleEmailRegister}
-                onGoogleSignIn={handleGoogleSignIn}
-                onUpdateDisplayName={handleUpdateDisplayName}
-                onChangePassword={handleChangePassword}
-                onSignOut={handleSignOut}
-                onOpenAdminConsole={() => setAdminOpen(true)}
-              />
-            )}
-          </div>
-        )}
+              {activeTab === 'profile' && (
+                <ProfileView
+                  currentUser={currentUser}
+                  isAdminUser={isAdminUser}
+                  bookings={db.bookings}
+                  lang={lang}
+                  t={t}
+                  theme={theme}
+                  initialAuthMode={profileAuthMode}
+                  authPromptMessage={authPromptMessage}
+                  onToggleTheme={setTheme}
+                  onToggleLang={() => setLang((prev) => (prev === 'my' ? 'en' : 'my'))}
+                  onOpenIntro={() => setOnboardingOpen(true)}
+                  onEmailSignIn={handleEmailSignIn}
+                  onEmailRegister={handleEmailRegister}
+                  onGoogleSignIn={handleGoogleSignIn}
+                  onUpdateDisplayName={handleUpdateDisplayName}
+                  onChangePassword={handleChangePassword}
+                  onSignOut={handleSignOut}
+                  onOpenAdminConsole={() => setAdminOpen(true)}
+                  onOpenOrders={() => handleSelectNav('orders')}
+                />
+              )}
+            </div>
+          )}
+        </Suspense>
       </main>
 
       {/* Clean Minimal Desktop Footer */}
-      <footer className="hidden md:block bg-white dark:bg-slate-900 border-t border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 transition-colors duration-200">
+      <footer className="hidden md:block bg-white dark:bg-[#111827] border-t border-slate-200/70 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 transition-colors duration-200">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between text-xs">
           <div className="flex items-center gap-2.5">
             <BrandLogo size="sm" className="h-7 w-7 rounded-lg" />
-            <span className="font-display font-bold text-slate-900 dark:text-white">Ever New EV Group</span>
+            <span className="font-display font-bold text-[#1E2538] dark:text-white">Ever New EV Group</span>
             <span>· {t.brandTagline}</span>
           </div>
           <span>© 2026 Ever New EV Group, Myanmar</span>
         </div>
       </footer>
 
-      {/* Clean Mobile Bottom Navigation Bar */}
-      <nav
-        aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800 grid grid-cols-4 items-center transition-colors duration-200"
-      >
-        {navItems.map((item) => {
-          const active = activeTab === item.id || (adminOpen && item.id === 'profile');
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleSelectNav(item.id)}
-              aria-current={active ? 'page' : undefined}
-              className={`relative h-full flex flex-col items-center justify-center gap-0.5 transition-colors interactive-press cursor-pointer ${
-                active
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-slate-400 dark:text-slate-500'
-              }`}
-            >
-              {active && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-0 left-1/2 -translate-x-1/2 h-[3px] w-8 rounded-b-full bg-emerald-600 dark:bg-emerald-400"
-                />
-              )}
-              {item.icon}
-              <span className="text-[10px] font-bold tracking-tight whitespace-nowrap">
-                {item.label}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* Floating Liquid-Glass Transparent Yellow Mobile Bottom Navigation Capsule (hidden inside Admin Console) */}
+      {!(adminOpen && isAdminUser && currentUser) && (
+        <nav
+          aria-label="Mobile navigation"
+          className="md:hidden fixed bottom-3 inset-x-3 z-40 h-16 px-2 rounded-full liquid-glass-yellow grid grid-cols-4 items-center transition-all duration-200"
+        >
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelectNav(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`relative h-12 mx-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all interactive-press cursor-pointer ${
+                  active
+                    ? 'bg-[#1E2538] text-[#FFCE00] shadow-sm'
+                    : 'text-[#1E2538]/80 hover:text-[#1E2538]'
+                }`}
+              >
+                <span className="relative inline-flex items-center justify-center">
+                  {item.icon}
+                  {item.badge && item.badge > 0 ? (
+                    <span className="absolute -top-1 -right-2 h-4 min-w-[16px] rounded-full bg-red-600 px-1 text-[9px] font-extrabold text-white flex items-center justify-center tabular-nums">
+                      {item.badge}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="text-[10px] font-extrabold tracking-tight whitespace-nowrap leading-none">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       {/* Modals & Notices */}
       <CookieConsentBanner
@@ -1059,40 +1553,52 @@ export default function App() {
         }}
       />
 
-      <OnboardingModal
-        open={onboardingOpen}
-        lang={lang}
-        onFinish={() => {
-          appRepository.markOnboardingSeen();
-          setOnboardingOpen(false);
-        }}
-      />
+      {/* Lazy-mounted Modals (zero JS parsed until opened) */}
+      <Suspense fallback={null}>
+        {onboardingOpen && (
+          <OnboardingModal
+            open={onboardingOpen}
+            lang={lang}
+            onFinish={() => {
+              appRepository.markOnboardingSeen();
+              setOnboardingOpen(false);
+            }}
+          />
+        )}
 
-      <AuthRequiredModal
-        open={authRequiredState.open}
-        lang={lang}
-        contextLabel={authRequiredState.context}
-        onCreateAccount={() => handleGoToAuth('signup')}
-        onSignIn={() => handleGoToAuth('signin')}
-        onClose={() => setAuthRequiredState({ open: false })}
-      />
+        {authRequiredState.open && (
+          <AuthRequiredModal
+            open={authRequiredState.open}
+            lang={lang}
+            contextLabel={authRequiredState.context}
+            onCreateAccount={() => handleGoToAuth('signup')}
+            onSignIn={() => handleGoToAuth('signin')}
+            onClose={() => setAuthRequiredState({ open: false })}
+          />
+        )}
 
-      <PWAInstallModal
-        open={installModalOpen}
-        isIOS={isIOS}
-        isInstallable={isInstallable}
-        t={t}
-        onInstall={handleInstallAction}
-        onClose={() => setInstallModalOpen(false)}
-      />
+        {installModalOpen && !isInstalled && (
+          <PWAInstallModal
+            open={installModalOpen}
+            isIOS={isIOS}
+            isInstallable={isInstallable}
+            t={t}
+            onInstall={handleInstallAction}
+            onClose={() => setInstallModalOpen(false)}
+          />
+        )}
 
-      <TicketModal
-        booking={confirmedBooking}
-        vehicle={ticketVehicle}
-        lang={lang}
-        t={t}
-        onClose={() => setConfirmedBooking(null)}
-      />
+        {activeTicketBooking && (
+          <TicketModal
+            booking={activeTicketBooking}
+            vehicle={ticketVehicle}
+            mode={ticketModalState?.mode ?? 'confirmed'}
+            lang={lang}
+            t={t}
+            onClose={() => setTicketModalState(null)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

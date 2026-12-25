@@ -20,7 +20,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
       aria-label={lang === 'my' ? 'Cookie သဘောတူညီချက်' : 'Cookie notice'}
       className="fixed z-40 left-3 right-3 bottom-[74px] md:bottom-5 md:left-auto md:right-5 md:max-w-md rounded-2xl bg-slate-900 dark:bg-slate-800 text-white border border-slate-700/80 shadow-xl px-4 py-3 flex items-center gap-3 animate-cookie-in"
     >
-      <div className="h-9 w-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+      <div className="h-9 w-9 rounded-xl bg-[#FFD302]/20 text-[#FFD302] flex items-center justify-center shrink-0">
         <Cookie className="h-5 w-5" />
       </div>
       <p className="flex-1 min-w-0 text-xs leading-relaxed text-slate-200">
@@ -31,7 +31,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
       <button
         type="button"
         onClick={onAccept}
-        className="min-h-[38px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold px-4 interactive-press cursor-pointer whitespace-nowrap shrink-0"
+        className="min-h-[38px] rounded-xl bg-[#FFD302] hover:bg-yellow-300 text-slate-950 text-xs font-extrabold px-4 interactive-press cursor-pointer whitespace-nowrap shrink-0"
       >
         {lang === 'my' ? 'လက်ခံမည်' : 'Accept'}
       </button>

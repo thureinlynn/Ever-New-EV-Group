@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Clock, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Clock, Loader2, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { Booking, Language, RouteId, Trip, Vehicle } from '../types';
 import type { TranslationStrings } from '../i18n/translations';
 import {
@@ -10,6 +10,7 @@ import {
   getTripSeatCounts,
   toLocalDateString,
 } from '../utils/availability';
+import type { AdminMutationResult } from './AdminFleetPanel';
 
 interface AdminTripsPanelProps {
   vehicles: Vehicle[];
@@ -17,9 +18,13 @@ interface AdminTripsPanelProps {
   bookings: Booking[];
   lang: Language;
   t: TranslationStrings;
-  onPublishTrip: (trip: Trip) => void;
-  onDeleteTrip: (tripId: string) => void;
+  onPublishTrip: (trip: Trip) => Promise<AdminMutationResult>;
+  onDeleteTrip: (tripId: string) => Promise<AdminMutationResult>;
+  onManageSeats?: (tripId: string) => void;
 }
+
+const INPUT_CLASS =
+  'w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-[#FFCE00] focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/40';
 
 export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
   vehicles,
@@ -29,6 +34,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
   t,
   onPublishTrip,
   onDeleteTrip,
+  onManageSeats,
 }) => {
   const [vehicleId, setVehicleId] = useState(vehicles[0]?.id ?? '');
   const [route, setRoute] = useState<RouteId>('tgo-ygn');
@@ -38,17 +44,22 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
   const [windowPrice, setWindowPrice] = useState(35000);
   const [middlePrice, setMiddlePrice] = useState(28000);
   const [notes, setNotes] = useState('');
+  const [publishing, setPublishing] = useState(false);
+  const [tripError, setTripError] = useState('');
+
+  const effectiveVehicleId =
+    vehicles.some((v) => v.id === vehicleId) ? vehicleId : (vehicles[0]?.id ?? '');
 
   const conflictCheck = useMemo(() => {
-    if (!vehicleId || !date || !departureTime) return { available: true };
+    if (!effectiveVehicleId || !date || !departureTime) return { available: true };
     return checkTripScheduleConflict(
-      vehicleId,
+      effectiveVehicleId,
       date,
       departureTime,
       trips,
       bookings
     );
-  }, [vehicleId, date, departureTime, trips, bookings]);
+  }, [effectiveVehicleId, date, departureTime, trips, bookings]);
 
   const sortedTrips = useMemo(
     () =>
@@ -58,13 +69,14 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
     [trips]
   );
 
-  const handlePublish = (e: React.FormEvent) => {
+  const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!vehicleId || !date || !departureTime) return;
+    setTripError('');
+    if (!effectiveVehicleId || !date || !departureTime) return;
 
     const newTrip: Trip = {
       id: `trip-${Date.now()}`,
-      vehicleId,
+      vehicleId: effectiveVehicleId,
       route,
       date,
       departureTime,
@@ -80,17 +92,26 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
       notes: notes.trim() || undefined,
     };
 
-    onPublishTrip(newTrip);
-    setNotes('');
+    setPublishing(true);
+    try {
+      const res = await onPublishTrip(newTrip);
+      if (!res.ok) {
+        setTripError(res.error ?? 'Could not publish trip to Firestore.');
+        return;
+      }
+      setNotes('');
+    } finally {
+      setPublishing(false);
+    }
   };
 
   return (
     <div className="space-y-6">
       <form
         onSubmit={handlePublish}
-        className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 space-y-4"
+        className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-[0_8px_28px_-10px_rgba(15,23,42,0.08)] p-4 sm:p-5 space-y-4"
       >
-        <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+        <h2 className="font-display text-base font-extrabold text-[#1E2538] dark:text-white">
           {t.admin.addTripBtn}
         </h2>
 
@@ -101,9 +122,9 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
             </label>
             <select
               id="trip-veh"
-              value={vehicleId}
+              value={effectiveVehicleId}
               onChange={(e) => setVehicleId(e.target.value)}
-              className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 text-sm font-medium focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+              className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 text-sm font-medium focus:bg-white dark:focus:bg-slate-900 focus:border-[#FFCE00] focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/40"
             >
               {vehicles.map((v) => (
                 <option key={v.id} value={v.id}>
@@ -121,7 +142,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
               id="trip-route"
               value={route}
               onChange={(e) => setRoute(e.target.value as RouteId)}
-              className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 text-sm font-medium focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+              className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 text-sm font-medium focus:bg-white dark:focus:bg-slate-900 focus:border-[#FFCE00] focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/40"
             >
               <option value="tgo-ygn">{getRouteLabel('tgo-ygn', lang)}</option>
               <option value="ygn-tgo">{getRouteLabel('ygn-tgo', lang)}</option>
@@ -137,7 +158,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+              className={`${INPUT_CLASS} tabular-nums`}
             />
           </div>
 
@@ -150,7 +171,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
               type="time"
               value={departureTime}
               onChange={(e) => setDepartureTime(e.target.value)}
-              className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+              className={`${INPUT_CLASS} tabular-nums`}
             />
           </div>
         </div>
@@ -167,7 +188,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
               step={1000}
               value={frontPrice}
               onChange={(e) => setFrontPrice(Number(e.target.value))}
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+              className={`${INPUT_CLASS} min-h-[40px] tabular-nums`}
             />
           </div>
           <div>
@@ -181,7 +202,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
               step={1000}
               value={windowPrice}
               onChange={(e) => setWindowPrice(Number(e.target.value))}
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+              className={`${INPUT_CLASS} min-h-[40px] tabular-nums`}
             />
           </div>
           <div>
@@ -195,7 +216,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
               step={1000}
               value={middlePrice}
               onChange={(e) => setMiddlePrice(Number(e.target.value))}
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+              className={`${INPUT_CLASS} min-h-[40px] tabular-nums`}
             />
           </div>
         </div>
@@ -210,7 +231,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder={lang === 'my' ? 'ဥပမာ - အဝေးပြေးဂိတ်မှ တိုက်ရိုက်ထွက်မည်' : 'e.g. Direct Highway Express'}
-            className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 dark:focus:ring-emerald-900/50"
+            className={`${INPUT_CLASS} min-h-[40px]`}
           />
         </div>
 
@@ -225,25 +246,36 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
           </div>
         )}
 
+        {tripError && (
+          <p
+            role="alert"
+            className="text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/70 rounded-xl px-3 py-2"
+          >
+            {tripError}
+          </p>
+        )}
+
         <button
           type="submit"
-          className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2 text-sm font-bold text-white transition-colors cursor-pointer interactive-press"
+          disabled={publishing || !effectiveVehicleId}
+          className="min-h-[44px] inline-flex items-center gap-1.5 rounded-2xl bg-[#FFCE00] hover:bg-yellow-300 disabled:opacity-60 px-5 py-2 text-sm font-extrabold text-[#1E2538] transition-colors cursor-pointer interactive-press"
         >
-          <Plus className="h-4 w-4" />
+          {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
           {t.admin.addTripBtn}
         </button>
       </form>
 
-      <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+      <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-[0_8px_28px_-10px_rgba(15,23,42,0.08)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
-            <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">
+            <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-100 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">
               <tr>
                 <th className="px-4 py-3">{t.ticket.schedule}</th>
                 <th className="px-4 py-3">{t.ticket.route}</th>
                 <th className="px-4 py-3">{t.ticket.vehicle}</th>
                 <th className="px-4 py-3">{t.ticket.seats}</th>
                 <th className="px-4 py-3 text-right">{t.common.from}</th>
+                <th className="px-4 py-3 text-right">{t.admin.manageSeatsBtn}</th>
                 <th className="px-4 py-3 text-right">{t.common.delete}</th>
               </tr>
             </thead>
@@ -257,7 +289,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
                   <tr key={trip.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                     <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap tabular-nums">
                       <span className="inline-flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <Clock className="h-3.5 w-3.5 text-amber-500 dark:text-[#FFCE00]" />
                         {trip.date} · {formatTimeDisplay(trip.departureTime)}
                       </span>
                     </td>
@@ -269,17 +301,29 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap tabular-nums text-xs">
                       <span className="font-bold text-slate-900 dark:text-white">
-                        {counts.booked}/{counts.total} booked
+                        {counts.booked}/{counts.total} sold
                       </span>
                       <span className="text-slate-400 dark:text-slate-500"> · {counts.available} free</span>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-right font-mono text-xs font-bold tabular-nums text-slate-900 dark:text-white">
                       {formatMmk(Math.min(trip.pricing.front, trip.pricing.window, trip.pricing.middle))}
                     </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      {onManageSeats && (
+                        <button
+                          type="button"
+                          onClick={() => onManageSeats(trip.id)}
+                          className="min-h-[32px] inline-flex items-center gap-1 rounded-lg bg-[#FFF6CC] dark:bg-yellow-950/40 hover:bg-[#FFCE00] px-2.5 py-1 text-xs font-bold text-[#1E2538] dark:text-[#FFCE00] dark:hover:text-[#1E2538] cursor-pointer interactive-press"
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5" />
+                          {t.admin.manageSeatsBtn}
+                        </button>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
-                        onClick={() => onDeleteTrip(trip.id)}
+                        onClick={() => void onDeleteTrip(trip.id)}
                         aria-label={`Delete trip ${trip.id}`}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer"
                       >

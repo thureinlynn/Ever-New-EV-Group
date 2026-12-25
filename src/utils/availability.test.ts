@@ -9,9 +9,13 @@ import {
   computeEtaTime,
   getSeatLayout,
   getTripSeatCounts,
+  getTripSeatManifest,
+  getVehicleBusySlots,
+  syncVehicleActiveSlots,
   timesOverlap,
+  toggleSeatLockIds,
 } from './availability';
-import type { Booking, Trip } from '../types';
+import type { Booking, Trip, Vehicle } from '../types';
 
 const sampleTrip: Trip = {
   id: 'trip-1',
@@ -174,5 +178,99 @@ test('trip.bookedSeatIds blocks already-claimed seats even when bookings list is
   assert.equal(counts.booked, 2);
   assert.equal(counts.locked, 1);
   assert.equal(counts.available, 1);
+});
+
+test('admin seat manifest maps passengers, locks, and pricing per seat', () => {
+  const manifest = getTripSeatManifest(sampleTrip, '5-seater', [seatBooking]);
+  assert.equal(manifest.length, 4);
+  const f1 = manifest.find((m) => m.seat.id === 'F1');
+  const r2 = manifest.find((m) => m.seat.id === 'R2');
+  const r1 = manifest.find((m) => m.seat.id === 'R1');
+  assert.equal(f1?.state, 'booked');
+  assert.equal(f1?.booking?.referenceCode, 'EVS-1001');
+  assert.equal(f1?.price, 38000);
+  assert.equal(r2?.state, 'locked');
+  assert.equal(r1?.state, 'available');
+  assert.equal(r1?.price, 32000);
+});
+
+test('toggleSeatLockIds locks and unlocks target seats cleanly without duplicates', () => {
+  const locked = toggleSeatLockIds(['R2'], ['R1', 'R2', 'R3'], 'lock');
+  assert.deepEqual(locked.sort(), ['R1', 'R2', 'R3']);
+  const unlocked = toggleSeatLockIds(locked, ['R2', 'R1'], 'unlock');
+  assert.deepEqual(unlocked, ['R3']);
+});
+
+test('completed charter and cancelled trip free up vehicle slot availability', () => {
+  const completedCharter: Booking = { ...charterBooking, status: 'Completed' };
+  const freeAfterComplete = checkVehicleCharterAvailability(
+    'veh-2',
+    '2026-12-24',
+    '14:00',
+    [],
+    [completedCharter]
+  );
+  assert.equal(freeAfterComplete.available, true);
+
+  const cancelledTrip: Trip = { ...sampleTrip, status: 'cancelled' };
+  const freeAfterCancel = checkVehicleCharterAvailability(
+    'veh-1',
+    '2026-12-24',
+    '06:30',
+    [cancelledTrip],
+    []
+  );
+  assert.equal(freeAfterCancel.available, true);
+});
+
+test('getVehicleBusySlots and syncVehicleActiveSlots list active orders and drop finished/cancelled ones', () => {
+  const veh: Vehicle = {
+    id: 'veh-2',
+    name: 'Ever New 02',
+    model: 'BYD M6',
+    plateNumber: '2S-9034',
+    layout: '7-seater',
+    batteryRangeKm: 530,
+    batteryNote: 'Blade',
+    charterPriceMmk: 235000,
+    photoUrl: '',
+    color: 'White',
+    features: [],
+    driverName: 'Ko Aung',
+    driverPhone: '09-123',
+    active: true,
+    activeSlots: [
+      {
+        bookingId: 'bk-stale',
+        type: 'charter',
+        date: '2026-12-24',
+        time: '08:00',
+        route: 'tgo-ygn',
+        label: 'Stale',
+      },
+      {
+        bookingId: 'bk-2',
+        type: 'charter',
+        date: '2026-12-24',
+        time: '14:00',
+        route: 'ygn-tgo',
+        label: 'Charter 2:00 PM',
+      },
+    ],
+  };
+
+  const completedCharter: Booking = { ...charterBooking, status: 'Completed' };
+  const synced = syncVehicleActiveSlots(veh, [sampleTrip], [completedCharter]);
+  assert.equal(synced.length, 0);
+
+  const activeSlots = syncVehicleActiveSlots(veh, [sampleTrip], [charterBooking]);
+  assert.equal(activeSlots.length, 1);
+  assert.equal(activeSlots[0].bookingId, 'bk-2');
+
+  // getVehicleBusySlots hides completed charter even if stale activeSlots still had its bookingId
+  const busyAfterComplete = getVehicleBusySlots(veh, [], [completedCharter], '2026-12-24');
+  assert.equal(busyAfterComplete.some((s) => s.bookingId === 'bk-2'), false);
+  // Keeps cloud-only slot that isn't cancelled locally
+  assert.equal(busyAfterComplete.some((s) => s.bookingId === 'bk-stale'), true);
 });
 

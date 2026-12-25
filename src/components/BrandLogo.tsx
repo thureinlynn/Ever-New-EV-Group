@@ -27,6 +27,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       <img
         src="/assets/aistudio/1000300798_47157edb.jpg"
         alt="Ever New EV logo"
+        decoding="async"
         referrerPolicy="no-referrer"
         className="h-full w-full object-cover scale-[1.36]"
       />

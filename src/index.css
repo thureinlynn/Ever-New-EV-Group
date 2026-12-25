@@ -6,21 +6,23 @@
   --font-sans: "Manrope", "Noto Sans Myanmar", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  /* Grab / Uber inspired clean Emerald & Slate Mobility Palette */
-  --color-ev-emerald: #059669;
-  --color-ev-emerald-hover: #047857;
-  --color-ev-emerald-soft: #ECFDF5;
-  --color-ev-slate: #0F172A;
+  /* Ever New EV Taxi UI Kit Palette — Sunny Golden Yellow, Charcoal Navy & Crisp White */
+  --color-ev-yellow: #FFCE00;
+  --color-ev-yellow-deep: #F59E0B;
+  --color-ev-navy: #1E2538;
+  --color-ev-red: #DC2626;
+  --color-ev-red-hover: #B91C1C;
+  --color-ev-slate: #1E2538;
   --color-ev-surface: #FFFFFF;
-  --color-ev-canvas: #F7F8FA;
+  --color-ev-canvas: #F5F6FA;
 }
 
 @layer base {
   html,
   body {
     font-family: var(--font-sans);
-    background-color: #F7F8FA;
-    color: #0F172A;
+    background-color: #F5F6FA;
+    color: #1E2538;
     touch-action: pan-x pan-y;
     -webkit-text-size-adjust: 100%;
     overscroll-behavior-y: none;
@@ -29,7 +31,7 @@
 
   html.dark,
   html.dark body {
-    background-color: #020617;
+    background-color: #0B101B;
     color: #F1F5F9;
   }
 
@@ -88,11 +90,9 @@
 
 @keyframes viewEnter {
   from {
-    transform: translateY(12px);
     opacity: 0;
   }
   to {
-    transform: translateY(0);
     opacity: 1;
   }
 }
@@ -150,35 +150,64 @@
 }
 
 .animate-sheet-up {
-  animation: sheetSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: sheetSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-panel-in {
-  animation: panelFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: panelFadeIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-view-in {
-  animation: viewEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: viewEnter 0.15s ease-out both;
 }
 
 .animate-card-in {
-  animation: cardStaggerIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cardStaggerIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-seat-pop {
-  animation: seatPop 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: seatPop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .animate-cookie-in {
-  animation: cookieSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cookieSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-backdrop-in {
-  animation: backdropFadeIn 0.18s ease-out forwards;
+  animation: backdropFadeIn 0.14s ease-out forwards;
 }
 
 .animate-swap-spin {
-  animation: spinOnce 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: spinOnce 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Floating liquid-glass transparent yellow bar (GPU-composited) */
+.liquid-glass-yellow {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 214, 28, 0.84) 0%,
+    rgba(255, 206, 0, 0.78) 55%,
+    rgba(255, 224, 71, 0.82) 100%
+  );
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  transform: translateZ(0);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    0 10px 26px -8px rgba(30, 37, 56, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+html.dark .liquid-glass-yellow {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 206, 0, 0.86) 0%,
+    rgba(245, 190, 0, 0.78) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow:
+    0 12px 30px -8px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 
 .interactive-card {
@@ -227,6 +256,11 @@
   .interactive-press:active {
     transform: none;
   }
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 180px;
 }
 
 .no-scrollbar::-webkit-scrollbar {

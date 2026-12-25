@@ -1,5 +1,5 @@
 import type { AppDatabase, Booking, Trip, Vehicle } from '../types';
-import { addDays, toLocalDateString } from '../utils/availability';
+import { addDays, syncVehicleActiveSlots, toLocalDateString } from '../utils/availability';
 import { EV_VISUALS, REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
 
 export function buildSeedDatabase(): AppDatabase {
@@ -82,7 +82,7 @@ export function buildSeedDatabase(): AppDatabase {
       departureTime: '06:30',
       etaDurationMinutes: 270,
       pricing: { front: 38000, window: 33000, middle: 27000 },
-      lockedSeatIds: ['R2'],
+      lockedSeatIds: [],
       notes: 'Taungoo Bayintnaung Gate pickup · Highway Express',
     },
     {
@@ -126,7 +126,7 @@ export function buildSeedDatabase(): AppDatabase {
       departureTime: '13:30',
       etaDurationMinutes: 270,
       pricing: { front: 40000, window: 36000, middle: 28000 },
-      lockedSeatIds: ['R2'],
+      lockedSeatIds: [],
       notes: 'Afternoon family MPV express',
     },
   ];
@@ -150,6 +150,9 @@ export function buildSeedDatabase(): AppDatabase {
       dropoffPoint: 'အောင်မင်္ဂလာ အဝေးပြေး',
       paymentMethod: 'KBZPay',
       paymentNote: 'Ref #884129',
+      paymentStatus: 'paid',
+      paidAt: nowIso,
+      paidConfirmedBy: 'evernewev.app@gmail.com',
       totalFareMmk: 38000,
       status: 'Confirmed',
       createdAt: nowIso,
@@ -170,6 +173,7 @@ export function buildSeedDatabase(): AppDatabase {
       dropoffPoint: 'ရန်ကုန် မြေနီကုန်း',
       paymentMethod: 'WavePay',
       paymentNote: 'Paid half deposit',
+      paymentStatus: 'unpaid',
       totalFareMmk: 72000,
       status: 'Pending',
       createdAt: nowIso,
@@ -189,8 +193,11 @@ export function buildSeedDatabase(): AppDatabase {
       pickupPoint: 'Yangon 8-Mile Junction',
       dropoffPoint: 'Taungoo Station Road',
       paymentMethod: 'Cash',
+      paymentStatus: 'paid',
+      paidAt: nowIso,
+      paidConfirmedBy: 'evernewev.app@gmail.com',
       totalFareMmk: 31000,
-      status: 'Picked Up',
+      status: 'Completed',
       createdAt: nowIso,
     },
     {
@@ -208,15 +215,23 @@ export function buildSeedDatabase(): AppDatabase {
       dropoffPoint: 'Yangon International Airport (T1)',
       paymentMethod: 'AYA Pay',
       paymentNote: 'Corporate invoice confirmed',
+      paymentStatus: 'paid',
+      paidAt: nowIso,
+      paidConfirmedBy: 'evernewev.app@gmail.com',
       totalFareMmk: 215000,
       status: 'Confirmed',
       createdAt: nowIso,
     },
   ];
 
+  const vehiclesWithSlots: Vehicle[] = vehicles.map((v) => ({
+    ...v,
+    activeSlots: syncVehicleActiveSlots(v, trips, bookings),
+  }));
+
   return {
     version: 2,
-    vehicles,
+    vehicles: vehiclesWithSlots,
     trips,
     bookings,
     updatedAt: nowIso,

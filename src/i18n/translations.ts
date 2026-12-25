@@ -5,7 +5,7 @@ export interface TranslationStrings {
   nav: {
     book: string;
     charter: string;
-    fleet: string;
+    orders: string;
     profile: string;
   };
   corridor: {
@@ -119,6 +119,13 @@ export interface TranslationStrings {
     doneBtn: string;
     copyBtn: string;
     copied: string;
+    invoiceTitle: string;
+    receiptTitle: string;
+    statusPaid: string;
+    statusUnpaid: string;
+    paidAtLabel: string;
+    confirmedByLabel: string;
+    printBtn: string;
   };
   admin: {
     loginTitle: string;
@@ -132,10 +139,13 @@ export interface TranslationStrings {
     logoutBtn: string;
     dashboardTitle: string;
     tabBookings: string;
+    tabSeatSales: string;
     tabTrips: string;
     tabFleet: string;
+    tabErp: string;
     tabAdmins: string;
     tabData: string;
+    manageSeatsBtn: string;
     statSeatsSold: string;
     statCharters: string;
     statOccupancy: string;
@@ -164,7 +174,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     nav: {
       book: 'ထိုင်ခုံမှာ',
       charter: 'ကားငှား',
-      fleet: 'EV ကားများ',
+      orders: 'အော်ဒါ',
       profile: 'အကောင့်',
     },
     corridor: {
@@ -278,6 +288,13 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       doneBtn: 'ပြီးပါပြီ',
       copyBtn: 'ကုဒ်ကူးယူမည်',
       copied: 'ကူးယူပြီးပါပြီ',
+      invoiceTitle: 'ငွေတောင်းခံလွှာ (Invoice)',
+      receiptTitle: 'ငွေပေးချေပြီး ပြေစာ (Receipt)',
+      statusPaid: 'ငွေရှင်းပြီး (PAID)',
+      statusUnpaid: 'ငွေချေရန်ကျန် (UNPAID)',
+      paidAtLabel: 'ငွေချေအတည်ပြုချိန်',
+      confirmedByLabel: 'အတည်ပြုသူ',
+      printBtn: 'ပြေစာထုတ် / PDF',
     },
     admin: {
       loginTitle: 'ရုံးပိုင်း စီမံခန့်ခွဲမှု ဝင်ရောက်ရန်',
@@ -291,10 +308,13 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       logoutBtn: 'ထွက်မည်',
       dashboardTitle: 'Ever New EV ရုံးပိုင်း စီမံခန့်ခွဲမှု',
       tabBookings: 'ဘိုကင်စာရင်း',
+      tabSeatSales: 'ထိုင်ခုံရောင်းချ & စီမံ',
       tabTrips: 'ခရီးစဉ်ထုတ်ပြန်',
       tabFleet: 'EV ကားစာရင်း',
+      tabErp: 'ERP / အရောင်းစာရင်း',
       tabAdmins: 'Admin အကောင့်များ',
       tabData: 'Backup နှင့် ဒေတာ',
+      manageSeatsBtn: 'ထိုင်ခုံစီမံ',
       statSeatsSold: 'ယနေ့ ရောင်းရခုံ',
       statCharters: 'ယနေ့ စင်းလုံးငှား',
       statOccupancy: 'ခုံပြည့်နှုန်း',
@@ -321,7 +341,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     nav: {
       book: 'Book Seat',
       charter: 'Charter',
-      fleet: 'EV Fleet',
+      orders: 'Orders',
       profile: 'Profile',
     },
     corridor: {
@@ -435,6 +455,13 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       doneBtn: 'Done',
       copyBtn: 'Copy Ref',
       copied: 'Copied',
+      invoiceTitle: 'Booking Invoice',
+      receiptTitle: 'Official Paid Receipt',
+      statusPaid: 'PAID',
+      statusUnpaid: 'PAYMENT PENDING',
+      paidAtLabel: 'Paid At',
+      confirmedByLabel: 'Confirmed By',
+      printBtn: 'Print / Save PDF',
     },
     admin: {
       loginTitle: 'Staff Admin Sign In',
@@ -448,10 +475,13 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       logoutBtn: 'Sign Out',
       dashboardTitle: 'Ever New EV Dispatch Console',
       tabBookings: 'Bookings & Dispatch',
+      tabSeatSales: 'Seat Sales',
       tabTrips: 'Trip Scheduler',
       tabFleet: 'Fleet Management',
+      tabErp: 'ERP & Sales',
       tabAdmins: 'Admins',
       tabData: 'Backup & Data',
+      manageSeatsBtn: 'Manage Seats',
       statSeatsSold: "Today's Seats Sold",
       statCharters: "Today's Charters",
       statOccupancy: 'Occupancy Rate',

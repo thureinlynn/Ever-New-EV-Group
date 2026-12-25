@@ -5,9 +5,11 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   runTransaction,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -48,9 +50,9 @@ import {
   OperationType,
 } from './firebase';
 
-export const PRIMARY_OWNER_EMAIL = 'evernewev.app@gmail.com';
-export const DEFAULT_USER_AVATAR_URL =
-  'https://api.dicebear.com/11.x/thumbs/svg?seed=Felix';
+import { DEFAULT_USER_AVATAR_URL, PRIMARY_OWNER_EMAIL } from '../constants/brand';
+
+export { DEFAULT_USER_AVATAR_URL, PRIMARY_OWNER_EMAIL };
 
 export const COLLECTIONS = {
   cars: 'cars',
@@ -82,6 +84,15 @@ function isPermissionDenied(error: unknown): boolean {
     code === 'permission-denied' ||
     (typeof message === 'string' && message.toLowerCase().includes('insufficient permissions'))
   );
+}
+
+/** Normalizes mobile <input type="time"> values (e.g. "8:30", "08:30:00") to strict HH:mm for firestore.rules. */
+export function normalizeTimeHHmm(raw: string): string {
+  const m = String(raw ?? '').trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return '07:00';
+  const hh = Math.min(23, Math.max(0, Number(m[1])));
+  const mm = Math.min(59, Math.max(0, Number(m[2])));
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
 function routeToCloud(route: RouteId): string {
@@ -143,7 +154,7 @@ function tripToCloud(t: Trip): Record<string, unknown> {
     carId: t.vehicleId,
     route: routeToCloud(t.route),
     date: t.date,
-    departureTime: t.departureTime,
+    departureTime: normalizeTimeHHmm(t.departureTime),
     seatPrices: t.pricing,
     etaDurationMinutes: t.etaDurationMinutes,
     lockedSeatIds: t.lockedSeatIds,
@@ -182,7 +193,7 @@ function bookingToCloud(b: Booking): Record<string, unknown> {
     carId: b.vehicleId,
     route: routeToCloud(b.route),
     date: b.date,
-    departureTime: b.time,
+    departureTime: normalizeTimeHHmm(b.time),
     seats: b.seatIds,
     customerName: b.passengerName,
     phone: b.passengerPhone,
@@ -190,6 +201,9 @@ function bookingToCloud(b: Booking): Record<string, unknown> {
     dropoff: b.dropoffPoint,
     paymentMethod: b.paymentMethod,
     paymentNote: b.paymentNote,
+    paymentStatus: b.paymentStatus ?? 'unpaid',
+    paidAt: b.paidAt,
+    paidConfirmedBy: b.paidConfirmedBy,
     totalFareMmk: b.totalFareMmk,
     status: b.status,
     userId: b.userId,
@@ -219,6 +233,9 @@ function bookingFromCloud(id: string, d: Record<string, unknown>): Booking {
     dropoffPoint: String(d.dropoff ?? d.dropoffPoint ?? ''),
     paymentMethod: (d.paymentMethod as Booking['paymentMethod']) ?? 'KBZPay',
     paymentNote: typeof d.paymentNote === 'string' ? d.paymentNote : undefined,
+    paymentStatus: d.paymentStatus === 'paid' ? 'paid' : 'unpaid',
+    paidAt: typeof d.paidAt === 'string' ? d.paidAt : undefined,
+    paidConfirmedBy: typeof d.paidConfirmedBy === 'string' ? d.paidConfirmedBy : undefined,
     totalFareMmk: Number(d.totalFareMmk ?? 0),
     status: (d.status as BookingStatus) ?? 'Confirmed',
     userId: typeof d.userId === 'string' ? d.userId : undefined,
@@ -234,30 +251,128 @@ export const cloudRepository = {
   },
 
   /**
-   * Loads publicly readable EV cars and scheduled trips.
-   * Never queries protected `bookings` when signed out.
+   * Real-time Firestore subscriptions for cross-device fleet & schedule sync.
    */
-  async fetchPublicCatalog(): Promise<{ vehicles: Vehicle[]; trips: Trip[] } | null> {
-    if (!firestoreDb) return null;
-    try {
-      const [carsSnap, tripsSnap] = await Promise.all([
-        getDocs(query(collection(firestoreDb, COLLECTIONS.cars), limit(100))),
-        getDocs(query(collection(firestoreDb, COLLECTIONS.trips), limit(250))),
-      ]);
-      return {
-        vehicles: carsSnap.docs.map((d) => carFromCloud(d.id, d.data())),
-        trips: tripsSnap.docs.map((d) => tripFromCloud(d.id, d.data())),
-      };
-    } catch (error) {
-      if (isPermissionDenied(error)) {
-        console.info(
-          '[Ever New EV] Using local catalog (deploy firestore.rules to enable public cloud reads).'
-        );
-        return null;
+  subscribePublicCatalog(
+    onVehicles: (vehicles: Vehicle[]) => void,
+    onTrips: (trips: Trip[]) => void,
+    onError?: (err: Error, source: 'cars' | 'trips') => void
+  ): () => void {
+    if (!firestoreDb) return () => {};
+    const unsubCars = onSnapshot(
+      query(collection(firestoreDb, COLLECTIONS.cars), limit(100)),
+      (snap) => {
+        onVehicles(snap.docs.map((d) => carFromCloud(d.id, d.data())));
+      },
+      (err) => {
+        if (isPermissionDenied(err)) {
+          onError?.(
+            new Error(
+              'Firestore permission denied reading cars. Publish firestore.rules in Firebase Console.'
+            ),
+            'cars'
+          );
+          return;
+        }
+        handleFirestoreError(err, OperationType.LIST, COLLECTIONS.cars);
+        onError?.(err instanceof Error ? err : new Error(String(err)), 'cars');
       }
-      handleFirestoreError(error, OperationType.LIST, 'cars|trips');
-      return null;
-    }
+    );
+
+    const unsubTrips = onSnapshot(
+      query(collection(firestoreDb, COLLECTIONS.trips), limit(250)),
+      (snap) => {
+        onTrips(snap.docs.map((d) => tripFromCloud(d.id, d.data())));
+      },
+      (err) => {
+        if (isPermissionDenied(err)) {
+          onError?.(
+            new Error(
+              'Firestore permission denied reading trips. Publish firestore.rules in Firebase Console.'
+            ),
+            'trips'
+          );
+          return;
+        }
+        handleFirestoreError(err, OperationType.LIST, COLLECTIONS.trips);
+        onError?.(err instanceof Error ? err : new Error(String(err)), 'trips');
+      }
+    );
+
+    return () => {
+      unsubCars();
+      unsubTrips();
+    };
+  },
+
+  subscribeUserBookings(
+    uid: string,
+    onUpdate: (bookings: Booking[]) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
+    return onSnapshot(
+      query(
+        collection(firestoreDb, COLLECTIONS.bookings),
+        where('userId', '==', uid),
+        limit(100)
+      ),
+      (snap) => {
+        onUpdate(
+          snap.docs
+            .map((d) => bookingFromCloud(d.id, d.data()))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        );
+      },
+      (err) => {
+        if (!isPermissionDenied(err)) {
+          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.bookings);
+        }
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  },
+
+  subscribeAllBookings(
+    onUpdate: (bookings: Booking[]) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
+    return onSnapshot(
+      query(collection(firestoreDb, COLLECTIONS.bookings), limit(500)),
+      (snap) => {
+        onUpdate(
+          snap.docs
+            .map((d) => bookingFromCloud(d.id, d.data()))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        );
+      },
+      (err) => {
+        if (!isPermissionDenied(err)) {
+          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.bookings);
+        }
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  },
+
+  subscribeAdmins(
+    onUpdate: (admins: AdminAccount[]) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
+    return onSnapshot(
+      query(collection(firestoreDb, COLLECTIONS.admins), limit(50)),
+      (snap) => {
+        onUpdate(snap.docs.map((d) => d.data() as AdminAccount));
+      },
+      (err) => {
+        if (!isPermissionDenied(err)) {
+          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.admins);
+        }
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
   },
 
   async fetchUserBookings(uid: string): Promise<Booking[] | null> {
@@ -325,6 +440,16 @@ export const cloudRepository = {
     }
   },
 
+  async syncVehicleActiveSlots(vehicleId: string, activeSlots: CarConflictSlot[]): Promise<void> {
+    if (!firestoreDb) return;
+    try {
+      await updateDoc(doc(firestoreDb, COLLECTIONS.cars, vehicleId), { activeSlots });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `${COLLECTIONS.cars}/${vehicleId}`);
+      throw error;
+    }
+  },
+
   async saveTrip(trip: Trip): Promise<void> {
     if (!firestoreDb) return;
     try {
@@ -345,6 +470,39 @@ export const cloudRepository = {
     }
   },
 
+  async syncVehiclesBatch(vehicles: Vehicle[]): Promise<void> {
+    if (!firestoreDb || vehicles.length === 0) return;
+    for (const v of vehicles) {
+      if (!isSafePhotoDataUrl(v.photoDataUrl)) {
+        throw new Error(`Car image for ${v.model} exceeds the 250 KB Firestore Spark limit.`);
+      }
+    }
+    try {
+      const batch = writeBatch(firestoreDb);
+      for (const v of vehicles) {
+        batch.set(doc(firestoreDb, COLLECTIONS.cars, v.id), carToCloud(v));
+      }
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, COLLECTIONS.cars);
+      throw error;
+    }
+  },
+
+  async syncTripsBatch(trips: Trip[]): Promise<void> {
+    if (!firestoreDb || trips.length === 0) return;
+    try {
+      const batch = writeBatch(firestoreDb);
+      for (const tr of trips) {
+        batch.set(doc(firestoreDb, COLLECTIONS.trips, tr.id), tripToCloud(tr));
+      }
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, COLLECTIONS.trips);
+      throw error;
+    }
+  },
+
   /**
    * Atomic Firestore transaction for shared seat booking:
    * Prevents two customers from claiming the same seat simultaneously.
@@ -359,7 +517,9 @@ export const cloudRepository = {
       await runTransaction(db, async (tx) => {
         const tripSnap = await tx.get(tripRef);
         if (!tripSnap.exists()) {
-          throw new Error('This scheduled trip is no longer available.');
+          throw new Error(
+            'This scheduled trip is not saved in Firestore yet. Ask admin to refresh or re-publish trips.'
+          );
         }
         const data = tripSnap.data();
         const locked = Array.isArray(data.lockedSeatIds)
@@ -384,8 +544,9 @@ export const cloudRepository = {
       });
     } catch (error) {
       if (isPermissionDenied(error)) {
-        console.info('[Ever New EV] Cloud booking skipped (deploy firestore.rules).');
-        return;
+        throw new Error(
+          'Booking could not be saved: Firestore rules denied permission. Publish firestore.rules in Firebase Console.'
+        );
       }
       handleFirestoreError(error, OperationType.CREATE, `${COLLECTIONS.bookings}/${booking.id}`);
       throw error;
@@ -401,12 +562,15 @@ export const cloudRepository = {
     const db = firestoreDb;
     const carRef = doc(db, COLLECTIONS.cars, carId);
     const bookingRef = doc(db, COLLECTIONS.bookings, booking.id);
+    const normalizedTime = normalizeTimeHHmm(booking.time);
 
     try {
       await runTransaction(db, async (tx) => {
         const carSnap = await tx.get(carRef);
         if (!carSnap.exists()) {
-          throw new Error('Selected vehicle was not found.');
+          throw new Error(
+            'Selected vehicle is not saved in Firestore yet. Ask admin to save or seed the fleet.'
+          );
         }
         const data = carSnap.data();
         const activeSlots = Array.isArray(data.activeSlots)
@@ -416,7 +580,7 @@ export const cloudRepository = {
         const conflict = activeSlots.find(
           (slot) =>
             slot.date === booking.date &&
-            timesOverlap(slot.time, booking.time, VEHICLE_TURNAROUND_MINUTES)
+            timesOverlap(slot.time, normalizedTime, VEHICLE_TURNAROUND_MINUTES)
         );
         if (conflict) {
           throw new Error(`This EV is already reserved (${conflict.label}).`);
@@ -426,17 +590,18 @@ export const cloudRepository = {
           bookingId: booking.id,
           type: 'charter',
           date: booking.date,
-          time: booking.time,
+          time: normalizedTime,
           route: booking.route,
-          label: `Charter ${booking.time}`,
+          label: `Charter ${normalizedTime}`,
         };
         tx.update(carRef, { activeSlots: [...activeSlots, newSlot] });
-        tx.set(bookingRef, bookingToCloud(booking));
+        tx.set(bookingRef, bookingToCloud({ ...booking, time: normalizedTime }));
       });
     } catch (error) {
       if (isPermissionDenied(error)) {
-        console.info('[Ever New EV] Cloud charter skipped (deploy firestore.rules).');
-        return;
+        throw new Error(
+          'Charter could not be saved: Firestore rules denied permission. Publish firestore.rules in Firebase Console.'
+        );
       }
       handleFirestoreError(error, OperationType.CREATE, `${COLLECTIONS.bookings}/${booking.id}`);
       throw error;
@@ -454,6 +619,11 @@ export const cloudRepository = {
     try {
       await runTransaction(db, async (tx) => {
         const isCancelling = nextStatus === 'Cancelled' && booking.status !== 'Cancelled';
+        const isReleasingCharter =
+          booking.type === 'charter' &&
+          (nextStatus === 'Cancelled' || nextStatus === 'Completed') &&
+          booking.status !== 'Cancelled' &&
+          booking.status !== 'Completed';
         if (isCancelling && booking.type === 'seat' && booking.tripId) {
           const tripRef = doc(db, COLLECTIONS.trips, booking.tripId);
           const tripSnap = await tx.get(tripRef);
@@ -466,7 +636,7 @@ export const cloudRepository = {
               bookedSeatIds: booked.filter((s) => !releaseSet.has(s)),
             });
           }
-        } else if (isCancelling && booking.type === 'charter') {
+        } else if (isReleasingCharter) {
           const carRef = doc(db, COLLECTIONS.cars, booking.vehicleId);
           const carSnap = await tx.get(carRef);
           if (carSnap.exists()) {
@@ -480,6 +650,35 @@ export const cloudRepository = {
         }
         tx.update(bookingRef, { status: nextStatus });
       });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `${COLLECTIONS.bookings}/${booking.id}`);
+      throw error;
+    }
+  },
+
+  /**
+   * Confirms customer payment on Firestore so the booking becomes an official Paid Receipt
+   * visible in Ride History across devices.
+   */
+  async confirmBookingPayment(
+    booking: Booking,
+    adminEmail: string
+  ): Promise<{ paidAt: string; nextStatus: BookingStatus }> {
+    const paidAt = new Date().toISOString();
+    const nextStatus: BookingStatus =
+      booking.status === 'Pending' ? 'Confirmed' : booking.status;
+
+    if (!firestoreDb) {
+      return { paidAt, nextStatus };
+    }
+    try {
+      await updateDoc(doc(firestoreDb, COLLECTIONS.bookings, booking.id), {
+        paymentStatus: 'paid',
+        paidAt,
+        paidConfirmedBy: adminEmail,
+        status: nextStatus,
+      });
+      return { paidAt, nextStatus };
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `${COLLECTIONS.bookings}/${booking.id}`);
       throw error;

@@ -1,6 +1,6 @@
 export type Language = 'my' | 'en';
 
-export type AppTab = 'book' | 'charter' | 'fleet' | 'profile';
+export type AppTab = 'book' | 'charter' | 'orders' | 'profile';
 
 export type RouteId = 'tgo-ygn' | 'ygn-tgo';
 
@@ -20,6 +20,8 @@ export type BookingStatus =
   | 'Cancelled';
 
 export type PaymentMethod = 'KBZPay' | 'WavePay' | 'AYA Pay' | 'Cash';
+
+export type PaymentStatus = 'unpaid' | 'paid';
 
 export type UserRole = 'user' | 'admin' | 'owner';
 
@@ -97,6 +99,9 @@ export interface Booking {
   dropoffPoint: string;
   paymentMethod: PaymentMethod;
   paymentNote?: string;
+  paymentStatus?: PaymentStatus;
+  paidAt?: string;
+  paidConfirmedBy?: string;
   totalFareMmk: number;
   status: BookingStatus;
   userId?: string;
@@ -162,3 +167,64 @@ export interface AdminSession {
   role: 'owner' | 'admin';
   loggedInAt: string;
 }
+
+export type ExpenseCategory =
+  | 'Charging'
+  | 'Driver'
+  | 'Toll'
+  | 'Maintenance'
+  | 'Gate'
+  | 'Other';
+
+export interface ExpenseEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  category: ExpenseCategory;
+  description: string;
+  amountMmk: number;
+  paymentMethod: PaymentMethod;
+  vehicleId?: string;
+  recordedBy: string;
+  createdAt: string;
+}
+
+export type ErpPeriod = 'today' | 'week' | 'month' | 'all' | 'custom';
+
+export interface PaymentMethodSummary {
+  method: PaymentMethod;
+  count: number;
+  grossMmk: number;
+  paidMmk: number;
+  pendingMmk: number;
+}
+
+export interface VehicleSettlement {
+  vehicleId: string;
+  vehicleName: string;
+  plateNumber: string;
+  driverName: string;
+  tripsCount: number;
+  seatsSold: number;
+  chartersCount: number;
+  grossRevenueMmk: number;
+  collectedMmk: number;
+  expensesMmk: number;
+  netContributionMmk: number;
+}
+
+export interface ErpSummary {
+  totalBookings: number;
+  seatBookingsCount: number;
+  charterBookingsCount: number;
+  seatsSold: number;
+  grossSalesMmk: number;
+  collectedMmk: number;
+  pendingMmk: number;
+  seatRevenueMmk: number;
+  charterRevenueMmk: number;
+  expensesMmk: number;
+  netProfitMmk: number;
+  avgOrderMmk: number;
+  cancelledCount: number;
+}
+

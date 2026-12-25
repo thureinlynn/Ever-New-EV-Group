@@ -1,11 +1,12 @@
 import { buildSeedDatabase } from '../data/seedData';
-import type { AdminAccount, AppDatabase, UserProfile } from '../types';
-import { DEFAULT_USER_AVATAR_URL, PRIMARY_OWNER_EMAIL } from './cloudRepository';
+import type { AdminAccount, AppDatabase, ExpenseEntry, UserProfile } from '../types';
+import { DEFAULT_USER_AVATAR_URL, PRIMARY_OWNER_EMAIL } from '../constants/brand';
 
 const DB_STORAGE_KEY = 'evernew_ev_db_v3';
 const USER_SESSION_KEY = 'evernew_ev_user_session_v1';
 const USERS_KEY = 'evernew_ev_users_v1';
 const ADMINS_KEY = 'evernew_ev_admins_v1';
+const EXPENSES_KEY = 'evernew_ev_expenses_v1';
 const LANG_STORAGE_KEY = 'evernew_ev_lang_v1';
 const THEME_STORAGE_KEY = 'evernew_ev_theme_v1';
 const COOKIE_CONSENT_KEY = 'evernew_ev_cookie_accepted_v1';
@@ -262,5 +263,68 @@ export const appRepository = {
     list[idx] = { ...list[idx], password: newPassword, updatedAt: new Date().toISOString() };
     window.localStorage.setItem(USERS_KEY, JSON.stringify(list));
     return { ok: true };
+  },
+
+  // --- Admin ERP Operating Expenses ---
+
+  loadExpenses(): ExpenseEntry[] {
+    if (!isBrowser()) return [];
+    try {
+      const raw = window.localStorage.getItem(EXPENSES_KEY);
+      if (!raw) {
+        const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        const seed: ExpenseEntry[] = [
+          {
+            id: 'exp-seed-1',
+            date: today,
+            category: 'Charging',
+            description: 'Taungoo DC Fast Charge (115 Mile Stop)',
+            amountMmk: 18500,
+            paymentMethod: 'KBZPay',
+            vehicleId: 'veh-bz3x-1',
+            recordedBy: PRIMARY_OWNER_EMAIL,
+            createdAt: now.toISOString(),
+          },
+          {
+            id: 'exp-seed-2',
+            date: today,
+            category: 'Toll',
+            description: 'Yangon-Taungoo Expressway Toll Pass',
+            amountMmk: 6000,
+            paymentMethod: 'Cash',
+            vehicleId: 'veh-aion-y',
+            recordedBy: PRIMARY_OWNER_EMAIL,
+            createdAt: now.toISOString(),
+          },
+          {
+            id: 'exp-seed-3',
+            date: today,
+            category: 'Driver',
+            description: 'Morning Shift Driver Allowance',
+            amountMmk: 25000,
+            paymentMethod: 'WavePay',
+            recordedBy: PRIMARY_OWNER_EMAIL,
+            createdAt: now.toISOString(),
+          },
+        ];
+        window.localStorage.setItem(EXPENSES_KEY, JSON.stringify(seed));
+        return seed;
+      }
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as ExpenseEntry[]) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveExpenses(expenses: ExpenseEntry[]): void {
+    if (!isBrowser()) return;
+    try {
+      window.localStorage.setItem(EXPENSES_KEY, JSON.stringify(expenses));
+    } catch {
+      // Ignore storage quota errors
+    }
   },
 };

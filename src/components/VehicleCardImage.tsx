@@ -8,6 +8,7 @@ interface VehicleCardImageProps {
   className?: string;
   fit?: 'contain' | 'cover';
   fallbackSrc?: string;
+  priority?: boolean;
 }
 
 export const VehicleCardImage: React.FC<VehicleCardImageProps> = ({
@@ -16,6 +17,7 @@ export const VehicleCardImage: React.FC<VehicleCardImageProps> = ({
   className = '',
   fit = 'contain',
   fallbackSrc,
+  priority = false,
 }) => {
   const [stage, setStage] = useState<'primary' | 'fallback' | 'icon'>(
     src ? 'primary' : fallbackSrc ? 'fallback' : 'icon'
@@ -28,10 +30,10 @@ export const VehicleCardImage: React.FC<VehicleCardImageProps> = ({
   if (stage === 'icon') {
     return (
       <div
-        className={`flex flex-col items-center justify-center gap-2 bg-slate-50 text-slate-400 ${className}`}
+        className={`flex flex-col items-center justify-center gap-2 bg-slate-50 dark:bg-slate-800 text-slate-400 ${className}`}
       >
-        <CarFront className="h-9 w-9 text-emerald-600/60" strokeWidth={1.6} />
-        <span className="text-xs font-medium text-slate-500 px-3 text-center truncate max-w-full">
+        <CarFront className="h-9 w-9 text-red-600/70 dark:text-[#FFD302]/70" strokeWidth={1.6} />
+        <span className="text-xs font-medium text-slate-500 dark:text-slate-400 px-3 text-center truncate max-w-full">
           {alt}
         </span>
       </div>
@@ -41,10 +43,13 @@ export const VehicleCardImage: React.FC<VehicleCardImageProps> = ({
   const activeSrc = stage === 'primary' ? src : fallbackSrc || EV_VISUALS.bz3x;
 
   return (
-    <div className={`bg-white flex items-center justify-center overflow-hidden ${className}`}>
+    <div className={`bg-white dark:bg-slate-900 flex items-center justify-center overflow-hidden ${className}`}>
       <img
         src={activeSrc}
         alt={alt}
+        loading={priority ? 'eager' : 'lazy'}
+        decoding="async"
+        fetchPriority={priority ? 'high' : 'auto'}
         referrerPolicy="no-referrer"
         onError={() => {
           if (stage === 'primary' && (fallbackSrc || EV_VISUALS.bz3x)) {
