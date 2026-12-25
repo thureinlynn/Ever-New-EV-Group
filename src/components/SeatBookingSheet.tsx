@@ -213,7 +213,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
   const showDetails = inline || mobileStep === 'details';
 
   const summaryBlock = (
-    <div className="rounded-2xl bg-[#1E2538] text-white px-3.5 py-3 flex items-center justify-between gap-3">
+    <div className="rounded-2xl bg-[#1E2538] dark:bg-slate-800 border border-transparent dark:border-slate-700 text-white px-3.5 py-3 flex items-center justify-between gap-3">
       <div className="min-w-0">
         <p className="text-[11px] font-medium text-slate-400">
           {t.bookSeat.selectedSeats}

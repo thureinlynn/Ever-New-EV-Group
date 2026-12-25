@@ -429,7 +429,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="self-start sm:self-center min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap interactive-press"
+            className="self-start sm:self-center min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap interactive-press"
           >
             <LogOut className="h-4 w-4 text-[#FFCE00]" />
             {t.admin.logoutBtn}
@@ -1159,7 +1159,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               className={`flex-1 min-w-[50px] h-12 rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-all cursor-pointer interactive-press ${
                 active
                   ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
-                  : 'text-[#1E2538]/85 hover:text-[#1E2538]'
+                  : 'text-[#111827] hover:bg-white/25'
               }`}
             >
               <span className="inline-flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">

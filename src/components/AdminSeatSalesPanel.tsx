@@ -469,7 +469,7 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
                         type="button"
                         disabled={busyAction || selectedAvailableIds.length === 0}
                         onClick={() => void handleLockOrUnlock(selectedAvailableIds, 'lock')}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 disabled:opacity-40 text-white px-3.5 text-xs font-bold cursor-pointer interactive-press"
+                        className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-600 disabled:opacity-40 text-white px-3.5 text-xs font-bold cursor-pointer interactive-press"
                       >
                         <Lock className="h-3.5 w-3.5 text-[#FFCE00]" />
                         {lang === 'my'
@@ -518,7 +518,7 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
                         <span
                           className={`h-9 w-9 rounded-xl font-mono text-xs font-extrabold flex items-center justify-center shrink-0 ${
                             entry.state === 'booked'
-                              ? 'bg-[#1E2538] text-[#FFCE00]'
+                              ? 'bg-[#1E2538] text-[#FFCE00] dark:border dark:border-[#FFCE00]/45'
                               : entry.state === 'locked'
                                 ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                                 : 'bg-[#FFF6CC] dark:bg-yellow-950/40 text-[#1E2538] dark:text-[#FFCE00]'
@@ -743,7 +743,7 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
                       onClick={() => setPaymentMethod(pm)}
                       className={`min-h-[38px] rounded-xl border text-xs font-bold cursor-pointer interactive-press ${
                         paymentMethod === pm
-                          ? 'bg-[#1E2538] text-[#FFCE00] border-[#1E2538]'
+                          ? 'bg-[#1E2538] dark:bg-[#FFCE00] text-[#FFCE00] dark:text-[#1E2538] border-[#1E2538] dark:border-[#FFCE00]'
                           : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                       }`}
                     >
@@ -858,9 +858,9 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
                 <button
                   type="submit"
                   disabled={busyAction}
-                  className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 text-white px-5 text-xs sm:text-sm font-bold cursor-pointer interactive-press"
+                  className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-[#FFCE00] dark:hover:bg-[#FFD93B] text-white dark:text-[#1E2538] px-5 text-xs sm:text-sm font-extrabold cursor-pointer interactive-press"
                 >
-                  <DollarSign className="h-4 w-4 text-[#FFCE00]" />
+                  <DollarSign className="h-4 w-4 text-[#FFCE00] dark:text-[#1E2538]" />
                   {lang === 'my' ? 'ဈေးနှုန်း သိမ်းမည်' : 'Save Seat Pricing'}
                 </button>
               </div>

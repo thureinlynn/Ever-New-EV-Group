@@ -144,7 +144,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
           lang={lang}
           durationLabel={t.corridor.duration}
           distanceLabel={t.corridor.distance}
-          className="h-36 sm:h-44"
+          className="h-40 sm:h-48"
         />
 
         <div className="-mt-6 relative z-10 rounded-t-3xl bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.08)]">
@@ -420,7 +420,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
                               isSoldOut
                                 ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
                                 : isSelected
-                                  ? 'bg-[#1E2538] text-[#FFCE00]'
+                                  ? 'bg-[#1E2538] dark:bg-[#FFCE00]/15 text-[#FFCE00] border border-transparent dark:border-[#FFCE00]/80'
                                   : 'bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] shadow-xs'
                             }`}
                           >

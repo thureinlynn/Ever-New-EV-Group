@@ -187,7 +187,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               <button
                 type="button"
                 onClick={onGoToBookSeat}
-                className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 px-5 text-sm font-bold text-white interactive-press cursor-pointer"
+                className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 px-5 text-sm font-bold text-white interactive-press cursor-pointer"
               >
                 <CarSeatIcon className="h-4 w-4 text-[#FFCE00]" />
                 {t.nav.book}

@@ -28,6 +28,7 @@ import {
   DEFAULT_USER_AVATAR_URL,
   PRIMARY_OWNER_EMAIL,
 } from '../services/cloudRepository';
+import { resolveProfileAvatarUrl } from '../constants/brand';
 import { isFirebaseConfigured, missingFirebaseEnvVars } from '../services/firebase';
 import { DEMO_ADMIN_EMAIL, DEMO_ADMIN_PASS } from '../services/repository';
 
@@ -431,7 +432,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               aria-pressed={theme === 'dark'}
               className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-lg px-3 text-xs font-extrabold interactive-press cursor-pointer ${
                 theme === 'dark'
-                  ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
+                  ? 'bg-[#1E2538] dark:bg-[#FFCE00] text-[#FFCE00] dark:text-[#1E2538] shadow-xs'
                   : 'text-slate-500 dark:text-slate-400 hover:text-[#1E2538] dark:hover:text-white'
               }`}
             >
@@ -503,7 +504,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   // --- Signed In View ---
   if (currentUser) {
-    const avatarSrc = currentUser.photoUrl || DEFAULT_USER_AVATAR_URL;
+    const avatarSrc = resolveProfileAvatarUrl(currentUser.photoUrl);
     const initials = (currentUser.displayName || currentUser.email || 'E')
       .slice(0, 2)
       .toUpperCase();
@@ -514,9 +515,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <section className="rounded-3xl bg-[#FFCE00] text-[#1E2538] dark:bg-gradient-to-br dark:from-[#1E2538] dark:to-[#111827] dark:text-white border border-[#E5B800]/40 dark:border-slate-800 shadow-[0_14px_34px_-12px_rgba(30,37,56,0.2)] overflow-hidden">
           <div className="p-5 sm:p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-              <div className="h-16 w-16 rounded-full overflow-hidden bg-white dark:bg-slate-800 border-4 border-white/80 dark:border-[#FFCE00] shadow-sm flex items-center justify-center shrink-0">
+              <div className="relative h-16 w-16 sm:h-[72px] sm:w-[72px] aspect-square p-0 rounded-full overflow-hidden bg-[#1E2538] dark:bg-slate-800 ring-[3px] ring-white/90 dark:ring-[#FFCE00] shadow-md flex items-center justify-center shrink-0">
                 {avatarFailed ? (
-                  <span className="font-display text-lg font-extrabold text-[#1E2538] dark:text-[#FFCE00]">
+                  <span className="font-display text-lg font-extrabold text-[#FFCE00]">
                     {initials}
                   </span>
                 ) : (
@@ -525,7 +526,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     alt={currentUser.displayName}
                     referrerPolicy="no-referrer"
                     onError={() => setAvatarFailed(true)}
-                    className="h-full w-full object-cover"
+                    className="block h-full w-full rounded-full object-cover object-center"
                   />
                 )}
               </div>
@@ -566,7 +567,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <button
                 type="button"
                 onClick={onSignOut}
-                className="self-start sm:self-center min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 px-3.5 py-2 text-xs font-bold text-white interactive-press cursor-pointer whitespace-nowrap shadow-xs"
+                className="self-start sm:self-center min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-600/80 px-3.5 py-2 text-xs font-bold text-white interactive-press cursor-pointer whitespace-nowrap shadow-xs"
               >
                 <LogOut className="h-4 w-4 text-[#FFCE00]" />
                 {t.admin.logoutBtn}
@@ -839,12 +840,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <div className="h-2 w-full bg-[#FFCE00]" />
         <div className="p-6 sm:p-7 space-y-5">
           <div className="text-center space-y-1.5">
-            <div className="mx-auto h-16 w-16 rounded-full bg-[#FFF6CC] dark:bg-slate-800 border-2 border-[#FFCE00] overflow-hidden flex items-center justify-center shadow-xs">
+            <div className="relative mx-auto h-16 w-16 aspect-square p-0 rounded-full bg-[#1E2538] dark:bg-slate-800 ring-[3px] ring-[#FFCE00] overflow-hidden flex items-center justify-center shadow-md">
               <img
                 src={DEFAULT_USER_AVATAR_URL}
                 alt="Default avatar"
                 referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
+                className="block h-full w-full rounded-full object-cover object-center"
               />
             </div>
             <h1 className="font-display text-xl font-extrabold text-[#1E2538] dark:text-white">

@@ -265,7 +265,7 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
                   transactionsToCsv(ledgerRows, vehicleMap)
                 )
               }
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 px-3 text-xs font-bold text-white cursor-pointer interactive-press"
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 px-3 text-xs font-bold text-white cursor-pointer interactive-press"
             >
               <Download className="h-3.5 w-3.5 text-[#FFCE00]" />
               {lang === 'my' ? 'အရောင်း CSV' : 'Sales CSV'}
@@ -396,7 +396,7 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
           </p>
         </div>
 
-        <div className="rounded-2xl bg-[#1E2538] text-white p-4">
+        <div className="rounded-2xl bg-[#1E2538] dark:bg-slate-800 border border-transparent dark:border-slate-700 text-white p-4">
           <p className="text-[11px] font-bold text-slate-300 flex items-center gap-1">
             <TrendingUp className="h-3.5 w-3.5 text-[#FFCE00]" />
             {lang === 'my' ? 'အသားတင် အမြတ်' : 'Net Cash Profit'}
@@ -891,7 +891,7 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
                     {formatMmk(row.expensesMmk)}
                   </span>
                 </div>
-                <div className="rounded-xl bg-[#1E2538] text-white px-3 py-2">
+                <div className="rounded-xl bg-[#1E2538] dark:bg-slate-800 border border-transparent dark:border-slate-700 text-white px-3 py-2">
                   <span className="block text-[10px] text-slate-300">
                     {lang === 'my' ? 'အသားတင်' : 'Net'}
                   </span>

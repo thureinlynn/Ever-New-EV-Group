@@ -32,6 +32,7 @@ import {
   normalizeTimeHHmm,
   PRIMARY_OWNER_EMAIL,
 } from './services/cloudRepository';
+import { resolveProfileAvatarUrl } from './constants/brand';
 import {
   calculateSeatsTotal,
   canBookSeats,
@@ -1289,7 +1290,7 @@ export default function App() {
           {/* Desktop Nav */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-1 bg-white/35 p-1 rounded-2xl text-sm font-bold backdrop-blur-sm"
+            className="hidden md:flex items-center gap-1 bg-white/25 dark:bg-white/20 border border-white/40 dark:border-white/25 p-1 rounded-2xl text-sm font-bold backdrop-blur-md"
           >
             {navItems.map((item) => {
               const active = !adminOpen && activeTab === item.id;
@@ -1301,7 +1302,7 @@ export default function App() {
                   className={`relative inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer interactive-press ${
                     active || (adminOpen && item.id === 'profile')
                       ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
-                      : 'text-[#1E2538]/85 hover:text-[#1E2538] hover:bg-white/40'
+                      : 'text-[#111827] hover:bg-white/45'
                   }`}
                 >
                   <span className="inline-flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">
@@ -1341,23 +1342,23 @@ export default function App() {
                     ? 'အကောင့်ဝင်ရောက်ရန်'
                     : 'Sign in / Profile'
               }
-              className="h-9 w-9 rounded-full overflow-hidden flex items-center justify-center shrink-0 cursor-pointer interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E2538] bg-[#1E2538] text-[#FFCE00]"
+              className="relative flex items-center justify-center h-9 w-9 sm:h-10 sm:w-10 aspect-square p-0 rounded-full overflow-hidden shrink-0 cursor-pointer interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E2538] ring-2 ring-white/80 shadow-sm bg-[#1E2538] text-[#FFCE00]"
             >
-              {currentUser ? (
-                headerAvatarFailed ? (
-                  <span className="text-xs font-extrabold">{userInitials}</span>
-                ) : (
-                  <img
-                    src={currentUser.photoUrl || DEFAULT_USER_AVATAR_URL}
-                    alt={currentUser.displayName}
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    onError={() => setHeaderAvatarFailed(true)}
-                    className="h-full w-full object-cover"
-                  />
-                )
+              {currentUser && headerAvatarFailed ? (
+                <span className="flex h-full w-full items-center justify-center text-xs font-extrabold">
+                  {userInitials}
+                </span>
               ) : (
-                <UserRound className="h-4.5 w-4.5" />
+                <img
+                  src={resolveProfileAvatarUrl(currentUser?.photoUrl)}
+                  alt={currentUser ? currentUser.displayName : 'Profile'}
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  onError={() => {
+                    if (currentUser) setHeaderAvatarFailed(true);
+                  }}
+                  className="block h-full w-full rounded-full object-cover object-center"
+                />
               )}
             </button>
           </div>
@@ -1523,7 +1524,7 @@ export default function App() {
                 className={`relative h-12 mx-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all interactive-press cursor-pointer ${
                   active
                     ? 'bg-[#1E2538] text-[#FFCE00] shadow-sm'
-                    : 'text-[#1E2538]/80 hover:text-[#1E2538]'
+                    : 'text-[#111827] hover:bg-white/25'
                 }`}
               >
                 <span className="relative inline-flex items-center justify-center">

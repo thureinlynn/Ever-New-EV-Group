@@ -185,29 +185,34 @@
 .liquid-glass-yellow {
   background: linear-gradient(
     135deg,
-    rgba(255, 214, 28, 0.84) 0%,
-    rgba(255, 206, 0, 0.78) 55%,
-    rgba(255, 224, 71, 0.82) 100%
+    rgba(255, 218, 46, 0.56) 0%,
+    rgba(255, 206, 0, 0.44) 55%,
+    rgba(255, 230, 102, 0.54) 100%
   );
-  backdrop-filter: blur(12px) saturate(150%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
   transform: translateZ(0);
-  border: 1px solid rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.62);
   box-shadow:
-    0 10px 26px -8px rgba(30, 37, 56, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    0 12px 30px -10px rgba(30, 37, 56, 0.22),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.22);
 }
 
 html.dark .liquid-glass-yellow {
   background: linear-gradient(
     135deg,
-    rgba(255, 206, 0, 0.86) 0%,
-    rgba(245, 190, 0, 0.78) 100%
+    rgba(255, 214, 38, 0.64) 0%,
+    rgba(245, 194, 0, 0.52) 55%,
+    rgba(255, 206, 0, 0.62) 100%
   );
-  border-color: rgba(255, 255, 255, 0.32);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border-color: rgba(255, 255, 255, 0.36);
   box-shadow:
-    0 12px 30px -8px rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    0 14px 34px -10px rgba(0, 0, 0, 0.55),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(255, 206, 0, 0.25);
 }
 
 .interactive-card {

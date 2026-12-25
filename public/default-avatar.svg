@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Default profile avatar">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#2E3A59" />
+      <stop offset="65%" stop-color="#1E2538" />
+      <stop offset="100%" stop-color="#111624" />
+    </radialGradient>
+    <linearGradient id="accentGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE047" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+    <linearGradient id="coatGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFCE00" />
+      <stop offset="100%" stop-color="#E5A900" />
+    </linearGradient>
+    <clipPath id="circleClip">
+      <circle cx="64" cy="64" r="64" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#circleClip)">
+    <rect width="128" height="128" fill="url(#bgGlow)" />
+    <circle cx="64" cy="64" r="56" fill="none" stroke="#FFCE00" stroke-opacity="0.16" stroke-width="1.5" />
+    <circle cx="64" cy="48" r="20" fill="url(#accentGold)" />
+    <path d="M24 114c4-22 20-34 40-34s36 12 40 34v14H24v-14z" fill="url(#coatGrad)" />
+    <path d="M49 84c4.5 7 9.5 10.5 15 10.5S74.5 91 79 84" fill="none" stroke="#1E2538" stroke-width="3.5" stroke-linecap="round" stroke-opacity="0.28" />
+    <ellipse cx="64" cy="48" rx="18" ry="18" fill="#FFFFFF" fill-opacity="0.1" />
+  </g>
+</svg>

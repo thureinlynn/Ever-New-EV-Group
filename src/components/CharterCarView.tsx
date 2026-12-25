@@ -230,7 +230,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
           lang={lang}
           durationLabel={t.corridor.duration}
           distanceLabel={t.corridor.distance}
-          className="h-32 sm:h-40"
+          className="h-38 sm:h-44"
         />
 
         <div className="-mt-6 relative z-10 rounded-t-3xl bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.08)]">
@@ -350,7 +350,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                         className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-extrabold ${
                           isAvail
                             ? 'bg-[#FFCE00] text-[#1E2538]'
-                            : 'bg-[#1E2538] text-white'
+                            : 'bg-[#1E2538] text-white dark:bg-red-950/90 dark:text-red-200 dark:border dark:border-red-700/70'
                         }`}
                       >
                         {isAvail ? (
@@ -509,7 +509,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                     className={`min-h-[44px] rounded-xl px-5 py-2 text-sm font-extrabold interactive-press whitespace-nowrap ${
                       isAvail
                         ? 'bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] cursor-pointer shadow-xs'
-                        : 'bg-slate-200 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 dark:border dark:border-slate-700 cursor-not-allowed'
                     }`}
                   >
                     {isAvail ? t.charter.bookCharterBtn : t.common.unavailable}
@@ -662,7 +662,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                   />
                 </div>
 
-                <div className="rounded-2xl bg-[#1E2538] text-white px-4 py-3 flex items-center justify-between">
+                <div className="rounded-2xl bg-[#1E2538] dark:bg-slate-800/90 text-white border border-transparent dark:border-slate-700 px-4 py-3 flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-300">
                     {t.charter.flatRateLabel}
                   </span>

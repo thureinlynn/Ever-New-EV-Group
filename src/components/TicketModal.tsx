@@ -98,7 +98,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
           className={`px-5 py-4 flex items-center justify-between shrink-0 ${
             isPaid
               ? 'bg-[#FFCE00] text-[#1E2538]'
-              : 'bg-[#1E2538] text-white border-b-4 border-[#FFCE00]'
+              : 'bg-[#1E2538] dark:bg-slate-950 text-white border-b-4 border-[#FFCE00]'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -301,7 +301,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
             <button
               type="button"
               onClick={() => window.print()}
-              className="min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 px-4 text-xs sm:text-sm font-bold text-white interactive-press cursor-pointer shrink-0"
+              className="min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 px-4 text-xs sm:text-sm font-bold text-white interactive-press cursor-pointer shrink-0"
             >
               <Printer className="h-4 w-4 text-[#FFCE00]" />
               {t.ticket.printBtn}
