@@ -32,6 +32,7 @@ import {
   getTripSeatManifest,
   toggleSeatLockIds,
 } from '../utils/availability';
+import { getDefaultRoutePoints } from '../data/routesConfig';
 import { CarSeatIcon } from './CarSeatIcon';
 import { SeatMap } from './SeatMap';
 import type { AdminMutationResult } from './AdminFleetPanel';
@@ -137,24 +138,9 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
     setWindowPrice(activeTrip.pricing.window);
     setMiddlePrice(activeTrip.pricing.middle);
     setTripActive(activeTrip.status !== 'cancelled');
-    setPickupPoint(
-      activeTrip.route === 'tgo-ygn'
-        ? lang === 'my'
-          ? 'တောင်ငူ ဘုရင့်နောင်ဂိတ်'
-          : 'Taungoo Gate'
-        : lang === 'my'
-          ? 'ရန်ကုန် အောင်မင်္ဂလာ'
-          : 'Yangon Aung Mingalar'
-    );
-    setDropoffPoint(
-      activeTrip.route === 'tgo-ygn'
-        ? lang === 'my'
-          ? 'ရန်ကုန် အောင်မင်္ဂလာ'
-          : 'Yangon Aung Mingalar'
-        : lang === 'my'
-          ? 'တောင်ငူ ဘုရင့်နောင်ဂိတ်'
-          : 'Taungoo Gate'
-    );
+    const defaults = getDefaultRoutePoints(activeTrip.route, lang, 'seat');
+    setPickupPoint(defaults.pickup);
+    setDropoffPoint(defaults.dropoff);
   }, [activeTrip?.id, lang]);
 
   const manifest = useMemo(() => {

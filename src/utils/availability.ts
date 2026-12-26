@@ -2,8 +2,10 @@ import type {
   AvailabilityResult,
   Booking,
   CarConflictSlot,
+  CityConfig,
   DailyAnalytics,
   Language,
+  RouteConfig,
   RouteId,
   SeatDefinition,
   SeatLayoutType,
@@ -12,6 +14,11 @@ import type {
   Trip,
   Vehicle,
 } from '../types';
+import {
+  getCityById,
+  getCityDisplayName,
+  resolveRouteConfig,
+} from '../data/routesConfig';
 
 export const CORRIDOR_DISTANCE_KM = 280;
 export const DEFAULT_TRIP_DURATION_MINUTES = 270; // 4h 30m EV Express
@@ -151,22 +158,29 @@ export function formatMmk(amount: number): string {
 }
 
 export function getRouteLabel(route: RouteId, lang: Language): string {
-  if (route === 'tgo-ygn') {
-    return lang === 'my' ? 'တောင်ငူ → ရန်ကုန်' : 'Taungoo → Yangon';
-  }
-  return lang === 'my' ? 'ရန်ကုန် → တောင်ငူ' : 'Yangon → Taungoo';
+  const { from, to } = getRouteEndpoints(route, lang);
+  return `${from} → ${to}`;
 }
 
-export function getRouteEndpoints(route: RouteId, lang: Language): {from: string; to: string} {
-  if (route === 'tgo-ygn') {
-    return {
-      from: lang === 'my' ? 'တောင်ငူ' : 'Taungoo',
-      to: lang === 'my' ? 'ရန်ကုန်' : 'Yangon',
-    };
-  }
+export function getRouteEndpoints(
+  route: RouteId,
+  lang: Language
+): {
+  from: string;
+  to: string;
+  originCity?: CityConfig;
+  destinationCity?: CityConfig;
+  routeConfig: RouteConfig;
+} {
+  const routeConfig = resolveRouteConfig(route);
+  const originCity = getCityById(routeConfig.originCityId);
+  const destinationCity = getCityById(routeConfig.destinationCityId);
   return {
-    from: lang === 'my' ? 'ရန်ကုန်' : 'Yangon',
-    to: lang === 'my' ? 'တောင်ငူ' : 'Taungoo',
+    from: getCityDisplayName(originCity, lang) || routeConfig.originCityId,
+    to: getCityDisplayName(destinationCity, lang) || routeConfig.destinationCityId,
+    originCity,
+    destinationCity,
+    routeConfig,
   };
 }
 

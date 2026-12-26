@@ -27,6 +27,7 @@ import {
   getRouteLabel,
   getSeatLayout,
 } from '../utils/availability';
+import { getDefaultRoutePoints } from '../data/routesConfig';
 import { SeatMap } from './SeatMap';
 
 interface SeatBookingSheetProps {
@@ -86,24 +87,9 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
       setPassengerName(currentUser.displayName);
     }
     if (trip) {
-      setPickupPoint(
-        trip.route === 'tgo-ygn'
-          ? lang === 'my'
-            ? 'တောင်ငူ ဘုရင့်နောင်ဂိတ်'
-            : 'Taungoo Bayintnaung Gate'
-          : lang === 'my'
-            ? 'ရန်ကုန် အောင်မင်္ဂလာ / ၈ မိုင်'
-            : 'Yangon Aung Mingalar / 8-Mile'
-      );
-      setDropoffPoint(
-        trip.route === 'tgo-ygn'
-          ? lang === 'my'
-            ? 'ရန်ကုန် အောင်မင်္ဂလာ'
-            : 'Yangon Aung Mingalar'
-          : lang === 'my'
-            ? 'တောင်ငူ မြို့တွင်း'
-            : 'Taungoo Downtown'
-      );
+      const defaults = getDefaultRoutePoints(trip.route, lang, 'seat');
+      setPickupPoint(defaults.pickup);
+      setDropoffPoint(defaults.dropoff);
     }
   }, [trip?.id, lang]);
 

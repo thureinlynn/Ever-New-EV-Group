@@ -42,6 +42,7 @@ import {
   syncVehicleActiveSlots,
   toLocalDateString,
 } from './utils/availability';
+import { resolveRouteConfig } from './data/routesConfig';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { BrandLogo } from './components/BrandLogo';
@@ -636,11 +637,19 @@ export default function App() {
       payload.trip.pricing
     );
 
+    const resolvedRoute = resolveRouteConfig(
+      payload.trip.route,
+      payload.trip.originCityId,
+      payload.trip.destinationCityId
+    );
+
     const booking: Booking = {
       id: `bk-${Date.now()}`,
       referenceCode: generateReferenceCode('EVS'),
       type: 'seat',
-      route: payload.trip.route,
+      route: resolvedRoute.id,
+      originCityId: resolvedRoute.originCityId,
+      destinationCityId: resolvedRoute.destinationCityId,
       date: payload.trip.date,
       time: normalizeTimeHHmm(payload.trip.departureTime),
       tripId: payload.trip.id,
@@ -734,11 +743,15 @@ export default function App() {
       };
     }
 
+    const resolvedRoute = resolveRouteConfig(payload.route);
+
     const booking: Booking = {
       id: `bk-${Date.now()}`,
       referenceCode: generateReferenceCode('EVC'),
       type: 'charter',
-      route: payload.route,
+      route: resolvedRoute.id,
+      originCityId: resolvedRoute.originCityId,
+      destinationCityId: resolvedRoute.destinationCityId,
       date: payload.date,
       time: normalizedTime,
       vehicleId: payload.vehicle.id,
@@ -1090,11 +1103,19 @@ export default function App() {
     const nowIso = new Date().toISOString();
     const adminEmail = currentUser?.email ?? PRIMARY_OWNER_EMAIL;
 
+    const resolvedRoute = resolveRouteConfig(
+      payload.trip.route,
+      payload.trip.originCityId,
+      payload.trip.destinationCityId
+    );
+
     const booking: Booking = {
       id: `bk-${Date.now()}`,
       referenceCode: generateReferenceCode('EVS'),
       type: 'seat',
-      route: payload.trip.route,
+      route: resolvedRoute.id,
+      originCityId: resolvedRoute.originCityId,
+      destinationCityId: resolvedRoute.destinationCityId,
       date: payload.trip.date,
       time: normalizeTimeHHmm(payload.trip.departureTime),
       tripId: payload.trip.id,

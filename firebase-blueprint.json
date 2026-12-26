@@ -23,13 +23,47 @@
       },
       "required": ["name", "model", "plateNumber", "seatTemplate", "charterPrice", "active"]
     },
+    "City": {
+      "title": "City",
+      "description": "Active EV expressway hub city with normalized map coordinates",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 40 },
+        "code": { "type": "string", "maxLength": 10 },
+        "nameMm": { "type": "string", "maxLength": 80 },
+        "nameEn": { "type": "string", "maxLength": 80 },
+        "mapX": { "type": "number" },
+        "mapY": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["id", "code", "nameMm", "nameEn", "mapX", "mapY", "isActive"]
+    },
+    "Route": {
+      "title": "Route",
+      "description": "Multi-city EV expressway corridor configuration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 32 },
+        "originCityId": { "type": "string", "maxLength": 40 },
+        "destinationCityId": { "type": "string", "maxLength": 40 },
+        "distanceKm": { "type": "number" },
+        "durationMinutes": { "type": "number" },
+        "defaultPricing": { "type": "object" },
+        "defaultCharterPriceMmk": { "type": "number" },
+        "availableSchedules": { "type": "array" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["id", "originCityId", "destinationCityId", "distanceKm", "durationMinutes", "isActive"]
+    },
     "Trip": {
       "title": "Trip",
-      "description": "Company-published scheduled trip along the Taungoo <-> Yangon corridor",
+      "description": "Company-published scheduled trip across Ever New EV multi-city corridors",
       "type": "object",
       "properties": {
         "carId": { "type": "string", "maxLength": 128 },
         "route": { "type": "string", "maxLength": 80 },
+        "originCityId": { "type": "string", "maxLength": 40 },
+        "destinationCityId": { "type": "string", "maxLength": 40 },
         "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
         "departureTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
         "etaDurationMinutes": { "type": "number" },
@@ -121,8 +155,10 @@
     }
   },
   "firestore": {
+    "/cities/{cityId}": { "schema": { "$ref": "#/entities/City" }, "description": "Active multi-city EV expressway hubs" },
+    "/routes/{routeId}": { "schema": { "$ref": "#/entities/Route" }, "description": "Multi-city EV corridor schedules and default fares" },
     "/cars/{carId}": { "schema": { "$ref": "#/entities/Vehicle" }, "description": "Active EV taxi fleet registry" },
-    "/trips/{tripId}": { "schema": { "$ref": "#/entities/Trip" }, "description": "Scheduled Taungoo <-> Yangon trips" },
+    "/trips/{tripId}": { "schema": { "$ref": "#/entities/Trip" }, "description": "Scheduled multi-city EV expressway trips" },
     "/bookings/{bookingId}": { "schema": { "$ref": "#/entities/Booking" }, "description": "Customer seat and charter bookings" },
     "/users/{uid}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Customer and staff profile documents" },
     "/admins/{adminEmail}": { "schema": { "$ref": "#/entities/AdminAccount" }, "description": "Authorized company admin accounts keyed by lowercase email" },

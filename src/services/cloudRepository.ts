@@ -40,6 +40,7 @@ import type {
   Vehicle,
 } from '../types';
 import { timesOverlap, VEHICLE_TURNAROUND_MINUTES } from '../utils/availability';
+import { formatRouteCloudValue, resolveRouteConfig } from '../data/routesConfig';
 import { isSafePhotoDataUrl } from '../utils/imageCompression';
 import {
   firebaseAuth,
@@ -113,15 +114,25 @@ async function ensureFirebaseUserReady(): Promise<User> {
   return user;
 }
 
-function routeToCloud(route: RouteId): string {
-  return route === 'tgo-ygn' ? 'Taungoo -> Yangon' : 'Yangon -> Taungoo';
+function routeToCloud(route: RouteId, originCityId?: string, destinationCityId?: string): string {
+  return formatRouteCloudValue(route, originCityId, destinationCityId);
 }
 
-function routeFromCloud(raw: unknown): RouteId {
-  if (raw === 'ygn-tgo' || raw === 'Yangon -> Taungoo' || raw === 'Yangon -> Taungon') {
-    return 'ygn-tgo';
-  }
-  return 'tgo-ygn';
+function routeFromCloud(
+  raw: unknown,
+  originCityId?: unknown,
+  destinationCityId?: unknown
+): { route: RouteId; originCityId: string; destinationCityId: string } {
+  const cfg = resolveRouteConfig(
+    typeof raw === 'string' ? raw : undefined,
+    typeof originCityId === 'string' ? originCityId : undefined,
+    typeof destinationCityId === 'string' ? destinationCityId : undefined
+  );
+  return {
+    route: cfg.id,
+    originCityId: cfg.originCityId,
+    destinationCityId: cfg.destinationCityId,
+  };
 }
 
 function carToCloud(v: Vehicle): Record<string, unknown> {
@@ -168,9 +179,12 @@ function carFromCloud(id: string, d: Record<string, unknown>): Vehicle {
 }
 
 function tripToCloud(t: Trip): Record<string, unknown> {
+  const cfg = resolveRouteConfig(t.route, t.originCityId, t.destinationCityId);
   return stripUndefined({
     carId: t.vehicleId,
-    route: routeToCloud(t.route),
+    route: routeToCloud(cfg.id, cfg.originCityId, cfg.destinationCityId),
+    originCityId: cfg.originCityId,
+    destinationCityId: cfg.destinationCityId,
     date: t.date,
     departureTime: normalizeTimeHHmm(t.departureTime),
     seatPrices: t.pricing,
@@ -184,10 +198,13 @@ function tripToCloud(t: Trip): Record<string, unknown> {
 
 function tripFromCloud(id: string, d: Record<string, unknown>): Trip {
   const pricingRaw = (d.seatPrices ?? d.pricing ?? {}) as Partial<SeatPricing>;
+  const resolved = routeFromCloud(d.route, d.originCityId, d.destinationCityId);
   return {
     id,
     vehicleId: String(d.carId ?? d.vehicleId ?? ''),
-    route: routeFromCloud(d.route),
+    route: resolved.route,
+    originCityId: resolved.originCityId,
+    destinationCityId: resolved.destinationCityId,
     date: typeof d.date === 'string' ? d.date : '',
     departureTime: typeof d.departureTime === 'string' ? d.departureTime : '07:00',
     etaDurationMinutes: Number(d.etaDurationMinutes ?? 270),
@@ -209,7 +226,7 @@ function bookingToCloud(b: Booking): Record<string, unknown> {
     type: b.type,
     tripId: b.tripId,
     carId: b.vehicleId,
-    route: routeToCloud(b.route),
+    route: routeToCloud(b.route, b.originCityId, b.destinationCityId),
     date: b.date,
     departureTime: normalizeTimeHHmm(b.time),
     seats: b.seatIds,
@@ -231,13 +248,16 @@ function bookingToCloud(b: Booking): Record<string, unknown> {
 }
 
 function bookingFromCloud(id: string, d: Record<string, unknown>): Booking {
+  const resolved = routeFromCloud(d.route, d.originCityId, d.destinationCityId);
   return {
     id,
     referenceCode: String(d.referenceCode ?? id),
     type: d.type === 'charter' ? 'charter' : 'seat',
     tripId: typeof d.tripId === 'string' ? d.tripId : undefined,
     vehicleId: String(d.carId ?? d.vehicleId ?? ''),
-    route: routeFromCloud(d.route),
+    route: resolved.route,
+    originCityId: resolved.originCityId,
+    destinationCityId: resolved.destinationCityId,
     date: typeof d.date === 'string' ? d.date : '',
     time: String(d.departureTime ?? d.time ?? '07:00'),
     seatIds: Array.isArray(d.seats)

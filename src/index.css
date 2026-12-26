@@ -149,6 +149,15 @@
   }
 }
 
+@keyframes routeDashFlow {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
 .animate-sheet-up {
   animation: sheetSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -179,6 +188,10 @@
 
 .animate-swap-spin {
   animation: spinOnce 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-route-dash {
+  animation: routeDashFlow 1.4s linear infinite;
 }
 
 /* Floating liquid-glass transparent yellow bar (GPU-composited) */

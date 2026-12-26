@@ -207,10 +207,20 @@ test('computeVehicleSettlements tracks revenue, trips, and assigned expenses per
 
 test('CSV exports properly quote commas and emit all columns', () => {
   const map = new Map(VEHICLES.map((v) => [v.id, v]));
-  const txCsv = transactionsToCsv(BOOKINGS.slice(0, 2), map);
+  const multiCityBooking: Booking = {
+    ...BOOKINGS[0],
+    id: 'b-mdy',
+    referenceCode: 'EVS-4004',
+    route: 'ygn-mdy',
+    originCityId: 'yangon',
+    destinationCityId: 'mandalay',
+  };
+  const txCsv = transactionsToCsv([BOOKINGS[0], BOOKINGS[1], multiCityBooking], map);
   assert.match(txCsv, /"Daw, Su"/);
   assert.match(txCsv, /EVS-1001/);
+  assert.match(txCsv, /Yangon -> Mandalay/);
   const expCsv = expensesToCsv(EXPENSES, map);
   assert.match(expCsv, /Charging/);
   assert.match(expCsv, /General \/ Office/);
 });
+

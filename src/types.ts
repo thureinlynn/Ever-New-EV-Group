@@ -2,7 +2,41 @@ export type Language = 'my' | 'en';
 
 export type AppTab = 'book' | 'charter' | 'orders' | 'profile';
 
-export type RouteId = 'tgo-ygn' | 'ygn-tgo';
+export type CityId = string;
+
+export type RouteId = string;
+
+export interface CityConfig {
+  id: CityId;
+  code: string;
+  nameMm: string;
+  nameEn: string;
+  hubLabelMm: string;
+  hubLabelEn: string;
+  defaultPickupMm: string;
+  defaultPickupEn: string;
+  defaultDropoffMm: string;
+  defaultDropoffEn: string;
+  charterPickupMm: string;
+  charterPickupEn: string;
+  mapX: number; // Normalized 0..100 X coordinate on hero map canvas
+  mapY: number; // Normalized 0..100 Y coordinate on hero map canvas
+  highwayKmFromYangon?: number;
+  isActive: boolean;
+}
+
+export interface RouteConfig {
+  id: RouteId;
+  originCityId: CityId;
+  destinationCityId: CityId;
+  distanceKm: number;
+  durationMinutes: number;
+  defaultPricing: SeatPricing;
+  defaultCharterPriceMmk: number;
+  availableSchedules?: string[];
+  evHubLabel?: string;
+  isActive: boolean;
+}
 
 export type SeatLayoutType = '5-seater' | '7-seater';
 
@@ -73,6 +107,8 @@ export interface Trip {
   id: string;
   vehicleId: string;
   route: RouteId;
+  originCityId?: CityId;
+  destinationCityId?: CityId;
   date: string; // YYYY-MM-DD
   departureTime: string; // HH:mm (24h)
   etaDurationMinutes: number;
@@ -88,6 +124,8 @@ export interface Booking {
   referenceCode: string;
   type: BookingType;
   route: RouteId;
+  originCityId?: CityId;
+  destinationCityId?: CityId;
   date: string; // YYYY-MM-DD
   time: string; // HH:mm
   tripId?: string;

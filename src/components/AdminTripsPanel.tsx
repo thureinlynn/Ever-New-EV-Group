@@ -1,7 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Clock, Loader2, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
-import type { Booking, Language, RouteId, Trip, Vehicle } from '../types';
+import type { Booking, CityId, Language, Trip, Vehicle } from '../types';
 import type { TranslationStrings } from '../i18n/translations';
+import {
+  DEFAULT_DESTINATION_CITY_ID,
+  DEFAULT_ORIGIN_CITY_ID,
+  findRouteBetweenCities,
+  formatDistanceLabel,
+  formatDurationLabel,
+  getActiveCities,
+  getCityDisplayName,
+  validateCityPair,
+} from '../data/routesConfig';
 import {
   checkTripScheduleConflict,
   formatMmk,
@@ -36,16 +46,41 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
   onDeleteTrip,
   onManageSeats,
 }) => {
+  const activeCities = useMemo(() => getActiveCities(), []);
   const [vehicleId, setVehicleId] = useState(vehicles[0]?.id ?? '');
-  const [route, setRoute] = useState<RouteId>('tgo-ygn');
+  const [originCityId, setOriginCityId] = useState<CityId>(DEFAULT_ORIGIN_CITY_ID);
+  const [destinationCityId, setDestinationCityId] = useState<CityId>(DEFAULT_DESTINATION_CITY_ID);
   const [date, setDate] = useState(toLocalDateString(new Date()));
   const [departureTime, setDepartureTime] = useState('11:00');
-  const [frontPrice, setFrontPrice] = useState(40000);
-  const [windowPrice, setWindowPrice] = useState(35000);
-  const [middlePrice, setMiddlePrice] = useState(28000);
+  const [frontPrice, setFrontPrice] = useState(38000);
+  const [windowPrice, setWindowPrice] = useState(33000);
+  const [middlePrice, setMiddlePrice] = useState(27000);
   const [notes, setNotes] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [tripError, setTripError] = useState('');
+
+  const routeValidation = useMemo(
+    () => validateCityPair(originCityId, destinationCityId),
+    [originCityId, destinationCityId]
+  );
+
+  const selectedRouteConfig = useMemo(
+    () =>
+      routeValidation.ok ? findRouteBetweenCities(originCityId, destinationCityId) : null,
+    [originCityId, destinationCityId, routeValidation.ok]
+  );
+
+  const applyCityChange = (nextOrigin: CityId, nextDest: CityId) => {
+    setTripError('');
+    setOriginCityId(nextOrigin);
+    setDestinationCityId(nextDest);
+    const cfg = findRouteBetweenCities(nextOrigin, nextDest);
+    if (cfg) {
+      setFrontPrice(cfg.defaultPricing.front);
+      setWindowPrice(cfg.defaultPricing.window);
+      setMiddlePrice(cfg.defaultPricing.middle);
+    }
+  };
 
   const effectiveVehicleId =
     vehicles.some((v) => v.id === vehicleId) ? vehicleId : (vehicles[0]?.id ?? '');
@@ -73,18 +108,28 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
     e.preventDefault();
     setTripError('');
     if (!effectiveVehicleId || !date || !departureTime) return;
+    if (!routeValidation.ok || !selectedRouteConfig) {
+      setTripError(
+        lang === 'my'
+          ? 'ထွက်ခွာမြို့နှင့် သွားမည့်မြို့ တူညီ၍ မရပါ။'
+          : routeValidation.reason ?? 'Please choose distinct origin and destination cities.'
+      );
+      return;
+    }
 
     const newTrip: Trip = {
       id: `trip-${Date.now()}`,
       vehicleId: effectiveVehicleId,
-      route,
+      route: selectedRouteConfig.id,
+      originCityId: selectedRouteConfig.originCityId,
+      destinationCityId: selectedRouteConfig.destinationCityId,
       date,
       departureTime,
-      etaDurationMinutes: 270,
+      etaDurationMinutes: selectedRouteConfig.durationMinutes,
       pricing: {
-        front: Number(frontPrice) || 40000,
-        window: Number(windowPrice) || 35000,
-        middle: Number(middlePrice) || 28000,
+        front: Number(frontPrice) || selectedRouteConfig.defaultPricing.front,
+        window: Number(windowPrice) || selectedRouteConfig.defaultPricing.window,
+        middle: Number(middlePrice) || selectedRouteConfig.defaultPricing.middle,
       },
       lockedSeatIds: [],
       bookedSeatIds: [],
@@ -115,7 +160,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
           {t.admin.addTripBtn}
         </h2>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
             <label htmlFor="trip-veh" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               {t.ticket.vehicle}
@@ -135,17 +180,38 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
           </div>
 
           <div>
-            <label htmlFor="trip-route" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              {t.charter.routeLabel}
+            <label htmlFor="trip-origin-city" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              {lang === 'my' ? 'ထွက်ခွာမြို့ (From)' : 'Origin City'}
             </label>
             <select
-              id="trip-route"
-              value={route}
-              onChange={(e) => setRoute(e.target.value as RouteId)}
+              id="trip-origin-city"
+              value={originCityId}
+              onChange={(e) => applyCityChange(e.target.value, destinationCityId)}
               className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 text-sm font-medium focus:bg-white dark:focus:bg-slate-900 focus:border-[#FFCE00] focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/40"
             >
-              <option value="tgo-ygn">{getRouteLabel('tgo-ygn', lang)}</option>
-              <option value="ygn-tgo">{getRouteLabel('ygn-tgo', lang)}</option>
+              {activeCities.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {getCityDisplayName(c, lang)} ({c.code})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="trip-dest-city" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              {lang === 'my' ? 'သွားမည့်မြို့ (To)' : 'Destination City'}
+            </label>
+            <select
+              id="trip-dest-city"
+              value={destinationCityId}
+              onChange={(e) => applyCityChange(originCityId, e.target.value)}
+              className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 text-sm font-medium focus:bg-white dark:focus:bg-slate-900 focus:border-[#FFCE00] focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/40"
+            >
+              {activeCities.map((c) => (
+                <option key={c.id} value={c.id} disabled={c.id === originCityId}>
+                  {getCityDisplayName(c, lang)} ({c.code})
+                </option>
+              ))}
             </select>
           </div>
 
@@ -175,6 +241,14 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
             />
           </div>
         </div>
+
+        {selectedRouteConfig && (
+          <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+            {getRouteLabel(selectedRouteConfig.id, lang)} ·{' '}
+            {formatDistanceLabel(selectedRouteConfig.distanceKm, lang)} ·{' '}
+            {formatDurationLabel(selectedRouteConfig.durationMinutes, lang)}
+          </p>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>

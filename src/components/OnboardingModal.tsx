@@ -31,9 +31,9 @@ const STEPS: StepItem[] = [
     titleMy: 'လမ်းကြောင်းနှင့် ရက်စွဲ ရွေးချယ်ပါ',
     titleEn: 'Pick Route & Travel Date',
     descMy:
-      'တောင်ငူ ⇄ ရန်ကုန် ခရီးလမ်းကြောင်းကို တစ်ချက်နှိပ်ပြီး ပြောင်းလဲကာ လာမည့် ၇ ရက်အတွင်း ခရီးစဉ်များကို ကြည့်ရှုပါ။',
+      'ထွက်ခွာမြို့နှင့် သွားမည့်မြို့ (တောင်ငူ၊ ရန်ကုန်၊ နေပြည်တော်၊ မန္တလေး၊ ပဲခူး) ကို ရွေးချယ်ပြီး လာမည့် ၇ ရက်အတွင်း ခရီးစဉ်များကို ကြည့်ရှုပါ။',
     descEn:
-      'Switch between Taungoo and Yangon with one tap and browse published EV departures for the next 7 days.',
+      'Choose any origin and destination city across our EV network and browse published departures for the next 7 days.',
     icon: <MapPin className="h-7 w-7" />,
   },
   {

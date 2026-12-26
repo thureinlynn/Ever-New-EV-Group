@@ -125,11 +125,11 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                 {headerTitle}
               </h3>
               <p
-                className={`text-xs mt-0.5 ${
+                className={`text-xs mt-0.5 truncate ${
                   isPaid ? 'text-[#1E2538]/80 font-semibold' : 'text-slate-300'
                 }`}
               >
-                Ever New EV Group · Taungoo ⇄ Yangon
+                Ever New EV Group · {getRouteLabel(booking.route, lang)}
               </p>
             </div>
           </div>

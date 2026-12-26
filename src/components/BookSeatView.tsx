@@ -1,14 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownUp,
   BatteryCharging,
   Calendar,
   CarFront,
+  Check,
+  ChevronDown,
   ChevronRight,
+  MapPin,
   Users,
 } from 'lucide-react';
 import type {
   Booking,
+  CityId,
   Language,
   PaymentMethod,
   RouteId,
@@ -17,6 +21,17 @@ import type {
   Vehicle,
 } from '../types';
 import type { TranslationStrings } from '../i18n/translations';
+import {
+  findRouteBetweenCities,
+  formatDistanceLabel,
+  formatDurationLabel,
+  getActiveCities,
+  getCityDisplayName,
+  getCityHubLabel,
+  resolveRouteConfig,
+  swapRouteId,
+  validateCityPair,
+} from '../data/routesConfig';
 import {
   addDays,
   computeEtaTime,
@@ -61,6 +76,8 @@ interface BookSeatViewProps {
   }) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
 }
 
+type CityPickerTarget = 'from' | 'to' | null;
+
 export const BookSeatView: React.FC<BookSeatViewProps> = ({
   route,
   date,
@@ -80,11 +97,32 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
 }) => {
   const todayStr = toLocalDateString(new Date());
   const [swapSpinKey, setSwapSpinKey] = useState(0);
+  const [pickerTarget, setPickerTarget] = useState<CityPickerTarget>(null);
+  const [routeError, setRouteError] = useState<string>('');
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? window.matchMedia('(min-width: 1024px)').matches
       : true
   );
+
+  // Pull-up bottom sheet & anchored map parallax state
+  const heroSectionRef = useRef<HTMLElement>(null);
+  const [sheetExpanded, setSheetExpanded] = useState(false);
+  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
+  const [liveDragPullPx, setLiveDragPullPx] = useState<number | null>(null);
+  const [scrollParallax, setScrollParallax] = useState(0);
+  const dragStateRef = useRef<{
+    startY: number;
+    startPullPx: number;
+    currentPullPx: number;
+    hasDragged: boolean;
+    pointerId: number;
+  } | null>(null);
+
+  const maxPullPx = isDesktop ? 144 : 118;
+  const activePullPx = liveDragPullPx ?? (sheetExpanded ? maxPullPx : 0);
+  const sheetPullProgress = maxPullPx > 0 ? activePullPx / maxPullPx : 0;
+  const combinedParallax = Math.min(1, Math.max(sheetPullProgress, scrollParallax * 0.85));
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
@@ -92,6 +130,38 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
+
+  // Subtle passive scroll-linked parallax while the anchored map slides behind the sheet
+  useEffect(() => {
+    let rafId = 0;
+    const updateParallax = () => {
+      rafId = 0;
+      const el = heroSectionRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      // Header top offset is ~76px; compute progress as hero scrolls upward past viewport top
+      const scrolledPastTop = Math.max(0, 76 - rect.top);
+      const next = Math.min(1, scrolledPastTop / 180);
+      setScrollParallax((prev) => (Math.abs(prev - next) > 0.015 ? next : prev));
+    };
+    const onScroll = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(updateParallax);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  const activeCities = useMemo(() => getActiveCities(), []);
+  const routeConfig = useMemo(() => resolveRouteConfig(route), [route]);
+  const { from, to, originCity, destinationCity } = getRouteEndpoints(routeConfig.id, lang);
+
+  const dynamicDistanceLabel = formatDistanceLabel(routeConfig.distanceKm, lang);
+  const dynamicDurationLabel = formatDurationLabel(routeConfig.durationMinutes, lang);
 
   const dateChips = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addDays(todayStr, i)),
@@ -101,19 +171,23 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
   const tripCountByDate = useMemo(() => {
     const counts = new Map<string, number>();
     for (const tr of trips) {
-      if (tr.route === route && tr.status !== 'cancelled') {
+      const trRoute = resolveRouteConfig(tr.route, tr.originCityId, tr.destinationCityId).id;
+      if (trRoute === routeConfig.id && tr.status !== 'cancelled') {
         counts.set(tr.date, (counts.get(tr.date) ?? 0) + 1);
       }
     }
     return counts;
-  }, [trips, route]);
+  }, [trips, routeConfig.id]);
 
   const filteredTrips = useMemo(
     () =>
       trips
-        .filter((tr) => tr.route === route && tr.date === date && tr.status !== 'cancelled')
+        .filter((tr) => {
+          const trRoute = resolveRouteConfig(tr.route, tr.originCityId, tr.destinationCityId).id;
+          return trRoute === routeConfig.id && tr.date === date && tr.status !== 'cancelled';
+        })
         .sort((a, b) => a.departureTime.localeCompare(b.departureTime)),
-    [trips, route, date]
+    [trips, routeConfig.id, date]
   );
 
   const vehicleMap = useMemo(() => {
@@ -127,158 +201,438 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
     return filteredTrips.find((tr) => tr.id === selectedTripId) ?? null;
   }, [filteredTrips, selectedTripId]);
 
-  const { from, to } = getRouteEndpoints(route, lang);
-
   const handleSwapRoute = () => {
+    setRouteError('');
+    setPickerTarget(null);
     setSwapSpinKey((k) => k + 1);
-    onChangeRoute(route === 'tgo-ygn' ? 'ygn-tgo' : 'tgo-ygn');
+    onChangeRoute(swapRouteId(routeConfig.id));
     onSelectTrip(null);
+  };
+
+  const handleSelectCity = (target: 'from' | 'to', chosenCityId: CityId) => {
+    const nextFrom = target === 'from' ? chosenCityId : routeConfig.originCityId;
+    const nextTo = target === 'to' ? chosenCityId : routeConfig.destinationCityId;
+
+    const validation = validateCityPair(nextFrom, nextTo);
+    if (!validation.ok) {
+      setRouteError(
+        lang === 'my'
+          ? 'ထွက်ခွာမြို့နှင့် သွားမည့်မြို့ တူညီ၍ မရပါ။'
+          : validation.reason ?? 'Origin and destination cities must be different.'
+      );
+      return;
+    }
+
+    const nextRoute = findRouteBetweenCities(nextFrom, nextTo);
+    if (!nextRoute) return;
+
+    setRouteError('');
+    setPickerTarget(null);
+    onChangeRoute(nextRoute.id);
+    onSelectTrip(null);
+  };
+
+  // Drag handle pointer handlers
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const startPullPx = sheetExpanded ? maxPullPx : 0;
+    dragStateRef.current = {
+      startY: e.clientY,
+      startPullPx,
+      currentPullPx: startPullPx,
+      hasDragged: false,
+      pointerId: e.pointerId,
+    };
+    setIsDraggingSheet(true);
+    setLiveDragPullPx(startPullPx);
+  };
+
+  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const deltaY = drag.startY - e.clientY; // positive when pulling upward
+    if (Math.abs(deltaY) > 5) {
+      drag.hasDragged = true;
+    }
+    const nextPull = Math.max(0, Math.min(maxPullPx, drag.startPullPx + deltaY));
+    drag.currentPullPx = nextPull;
+    setLiveDragPullPx(nextPull);
+  };
+
+  const finishSheetDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    dragStateRef.current = null;
+    setIsDraggingSheet(false);
+    setLiveDragPullPx(null);
+
+    if (!drag.hasDragged) {
+      // Single tap / click toggles expanded state cleanly
+      setSheetExpanded((prev) => !prev);
+      return;
+    }
+
+    const deltaFromStart = drag.currentPullPx - drag.startPullPx;
+    if (drag.startPullPx === 0) {
+      setSheetExpanded(deltaFromStart > 30 || drag.currentPullPx > maxPullPx * 0.4);
+    } else {
+      setSheetExpanded(!(deltaFromStart < -30 || drag.currentPullPx < maxPullPx * 0.6));
+    }
   };
 
   return (
     <div className="space-y-6 animate-view-in">
-      {/* Taxi UI Kit Map-Backed Hero + Floating White Bottom-Sheet Card */}
-      <section className="rounded-3xl overflow-hidden shadow-[0_12px_32px_-12px_rgba(15,23,42,0.1)] border border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-900 transition-colors">
-        <CorridorMapHero
-          route={route}
-          lang={lang}
-          durationLabel={t.corridor.duration}
-          distanceLabel={t.corridor.distance}
-          className="h-40 sm:h-48"
-        />
+      {/* Layered Anchored Map Backdrop + Pull-Up From/To Booking Sheet */}
+      <section
+        ref={heroSectionRef}
+        className="relative rounded-3xl overflow-clip shadow-[0_12px_32px_-12px_rgba(15,23,42,0.1)] border border-slate-200/70 dark:border-slate-800 bg-[#EAEFF7] dark:bg-[#0F172A] transition-colors"
+      >
+        {/* Layer 1: Anchored Map Backdrop (stays pinned underneath as sheet slides up) */}
+        <div className="sticky top-[66px] sm:top-[76px] z-0">
+          <CorridorMapHero
+            route={routeConfig.id}
+            originCityId={routeConfig.originCityId}
+            destinationCityId={routeConfig.destinationCityId}
+            lang={lang}
+            durationLabel={dynamicDurationLabel}
+            distanceLabel={dynamicDistanceLabel}
+            parallaxProgress={combinedParallax}
+            className="h-44 sm:h-52"
+          />
+        </div>
 
-        <div className="-mt-6 relative z-10 rounded-t-3xl bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.08)]">
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <p className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF6CC] dark:bg-[#FFCE00]/15 text-[#1E2538] dark:text-[#FFCE00] px-3 py-0.5 text-[11px] font-extrabold tracking-wide">
-                {t.corridor.evExpress} · {t.corridor.distance}
-              </p>
-              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#1E2538] dark:text-white leading-[1.35] tracking-tight">
-                {lang === 'my' ? 'ဘယ်ကို သွားမလဲ?' : 'Where do you want to go?'}
-              </h1>
-            </div>
-            <img
-              src={REAL_BZ3X_PHOTO}
-              alt="Ever New EV Toyota bZ3X"
-              decoding="async"
-              fetchPriority="high"
-              referrerPolicy="no-referrer"
-              className="hidden sm:block h-20 w-36 object-contain shrink-0 transition-transform duration-300 hover:scale-105"
-            />
+        {/* Layer 2: Draggable / Pull-Up White Booking Sheet */}
+        <div
+          data-testid="booking-pullup-sheet"
+          data-expanded={sheetExpanded ? 'true' : 'false'}
+          style={{
+            marginTop: `${-26 - activePullPx}px`,
+            transition: isDraggingSheet
+              ? 'none'
+              : 'margin-top 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+          className="relative z-10 rounded-t-3xl bg-white dark:bg-slate-900 shadow-[0_-10px_28px_-10px_rgba(15,23,42,0.16)] border-t border-white/70 dark:border-slate-800/90"
+        >
+          {/* Dedicated Grab Handle Zone (touch-none only here so inner lists/page scroll natively) */}
+          <div
+            data-testid="booking-sheet-handle"
+            role="button"
+            tabIndex={0}
+            aria-expanded={sheetExpanded}
+            aria-label={
+              sheetExpanded
+                ? lang === 'my'
+                  ? 'မြေပုံပြန်ကြည့်ရန် အောက်သို့ဆွဲချပါ'
+                  : 'Pull down to reveal route map'
+                : lang === 'my'
+                  ? 'အပေါ်သို့ဆွဲတင်ပါ'
+                  : 'Pull up booking sheet over map'
+            }
+            onPointerDown={handleSheetPointerDown}
+            onPointerMove={handleSheetPointerMove}
+            onPointerUp={finishSheetDrag}
+            onPointerCancel={finishSheetDrag}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setSheetExpanded((prev) => !prev);
+              }
+            }}
+            className="touch-none select-none cursor-grab active:cursor-grabbing pt-3 pb-2.5 px-4 flex items-center justify-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFCE00] rounded-t-3xl"
+          >
+            <span className="h-1.5 w-11 rounded-full bg-slate-300 dark:bg-slate-600 group-hover:bg-[#FFCE00] transition-colors" />
           </div>
 
-          {/* UI Kit Pickup & Drop-off Card with Swap Button */}
-          <div className="relative rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/75 border border-slate-200/70 dark:border-slate-700/80 p-3.5 sm:p-4 flex items-center gap-3.5">
-            <div className="flex flex-col items-center shrink-0 py-1" aria-hidden="true">
-              <span className="h-3 w-3 rounded-full bg-[#FFCE00] ring-4 ring-[#FFCE00]/30" />
-              <span className="w-0.5 h-9 border-l-2 border-dashed border-slate-300 dark:border-slate-600 my-1" />
-              <span className="h-3 w-3 rounded-full bg-red-600 ring-4 ring-red-600/20" />
+          <div className="px-5 pb-5 pt-1 sm:px-6 sm:pb-6 space-y-5">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0 space-y-1">
+                <p className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF6CC] dark:bg-[#FFCE00]/15 text-[#1E2538] dark:text-[#FFCE00] px-3 py-0.5 text-[11px] font-extrabold tracking-wide">
+                  {t.corridor.evExpress} · {dynamicDistanceLabel} · {dynamicDurationLabel}
+                </p>
+                <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#1E2538] dark:text-white leading-[1.35] tracking-tight">
+                  {lang === 'my' ? 'ဘယ်ကို သွားမလဲ?' : 'Where do you want to go?'}
+                </h1>
+              </div>
+              <img
+                src={REAL_BZ3X_PHOTO}
+                alt="Ever New EV Toyota bZ3X"
+                decoding="async"
+                fetchPriority="high"
+                referrerPolicy="no-referrer"
+                className="hidden sm:block h-20 w-36 object-contain shrink-0 transition-transform duration-300 hover:scale-105"
+              />
             </div>
 
-            <div className="flex-1 min-w-0 divide-y divide-slate-200/90 dark:divide-slate-700">
-              <button
-                type="button"
-                onClick={handleSwapRoute}
-                className="w-full text-left pb-2.5 cursor-pointer group"
-              >
-                <span className="block text-[11px] font-semibold text-slate-400 dark:text-slate-400">
-                  {lang === 'my' ? 'ထွက်ခွာမည့်နေရာ (Where are you?)' : 'Where are you? · Pickup'}
-                </span>
-                <span className="font-display text-base sm:text-lg font-extrabold text-[#1E2538] dark:text-white group-hover:text-[#D97706] dark:group-hover:text-[#FFCE00] transition-colors block truncate">
-                  {from}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSwapRoute}
-                className="w-full text-left pt-2.5 cursor-pointer group"
-              >
-                <span className="block text-[11px] font-semibold text-slate-400 dark:text-slate-400">
-                  {lang === 'my' ? 'သွားမည့်နေရာ (Destination)' : 'Where do you want to go? · Drop-off'}
-                </span>
-                <span className="font-display text-base sm:text-lg font-extrabold text-[#1E2538] dark:text-white group-hover:text-[#D97706] dark:group-hover:text-[#FFCE00] transition-colors block truncate">
-                  {to}
-                </span>
-              </button>
-            </div>
+            {/* Multi-City From / To Card with Interactive City Pickers + Swap Button */}
+            <div className="space-y-2.5">
+              <div className="relative rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/75 border border-slate-200/70 dark:border-slate-700/80 p-3.5 sm:p-4 flex items-center gap-3.5">
+                <div className="flex flex-col items-center shrink-0 py-1" aria-hidden="true">
+                  <span className="h-3 w-3 rounded-full bg-[#FFCE00] ring-4 ring-[#FFCE00]/30" />
+                  <span className="w-0.5 h-10 border-l-2 border-dashed border-slate-300 dark:border-slate-600 my-1" />
+                  <span className="h-3 w-3 rounded-full bg-red-600 ring-4 ring-red-600/20" />
+                </div>
 
-            <button
-              type="button"
-              onClick={handleSwapRoute}
-              aria-label={lang === 'my' ? 'လမ်းကြောင်း ပြောင်းမည်' : 'Swap route'}
-              className="h-11 w-11 rounded-full bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] flex items-center justify-center shadow-sm interactive-press shrink-0 cursor-pointer"
-            >
-              <ArrowDownUp key={swapSpinKey} className={`h-4 w-4 ${swapSpinKey > 0 ? 'animate-swap-spin' : ''}`} />
-            </button>
-          </div>
-
-          {/* 7-Day Horizontal UI Kit Calendar Strip */}
-          <div className="flex items-center gap-2">
-            <div className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-              {dateChips.map((d, idx) => {
-                const info = getDateChipInfo(d, lang);
-                const active = d === date;
-                const count = tripCountByDate.get(d) ?? 0;
-                return (
+                <div className="flex-1 min-w-0 divide-y divide-slate-200/90 dark:divide-slate-700">
                   <button
-                    key={d}
                     type="button"
-                    onClick={() => {
-                      onChangeDate(d);
-                      onSelectTrip(null);
-                    }}
-                    className={`min-h-[58px] min-w-[68px] shrink-0 rounded-2xl border px-2.5 py-1.5 flex flex-col items-center justify-center interactive-press cursor-pointer ${
-                      active
-                        ? 'bg-[#FFCE00] text-[#1E2538] border-[#FFCE00] shadow-xs'
-                        : 'bg-white dark:bg-slate-800/80 text-[#1E2538] dark:text-slate-200 border-slate-200/80 dark:border-slate-700 hover:border-[#FFCE00]'
-                    }`}
+                    data-testid="city-picker-from"
+                    aria-expanded={pickerTarget === 'from'}
+                    onClick={() =>
+                      setPickerTarget((prev) => (prev === 'from' ? null : 'from'))
+                    }
+                    className="w-full min-h-[44px] text-left pb-2.5 cursor-pointer group flex items-center justify-between gap-2"
                   >
-                    <span
-                      className={`text-[10px] font-bold leading-none ${
-                        active ? 'text-[#1E2538]/80' : 'text-slate-400 dark:text-slate-400'
+                    <div className="min-w-0">
+                      <span className="block text-[11px] font-semibold text-slate-400 dark:text-slate-400">
+                        {lang === 'my' ? 'ထွက်ခွာမည့်မြို့ (From)' : 'From · Origin City'}
+                      </span>
+                      <span className="font-display text-base sm:text-lg font-extrabold text-[#1E2538] dark:text-white group-hover:text-[#D97706] dark:group-hover:text-[#FFCE00] transition-colors block truncate">
+                        {from}
+                      </span>
+                      {originCity && (
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                          {getCityHubLabel(originCity, lang)}
+                        </span>
+                      )}
+                    </div>
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                        pickerTarget === 'from' ? 'rotate-180 text-[#D97706]' : ''
+                      }`}
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="city-picker-to"
+                    aria-expanded={pickerTarget === 'to'}
+                    onClick={() =>
+                      setPickerTarget((prev) => (prev === 'to' ? null : 'to'))
+                    }
+                    className="w-full min-h-[44px] text-left pt-2.5 cursor-pointer group flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <span className="block text-[11px] font-semibold text-slate-400 dark:text-slate-400">
+                        {lang === 'my' ? 'သွားမည့်မြို့ (To)' : 'To · Destination City'}
+                      </span>
+                      <span className="font-display text-base sm:text-lg font-extrabold text-[#1E2538] dark:text-white group-hover:text-[#D97706] dark:group-hover:text-[#FFCE00] transition-colors block truncate">
+                        {to}
+                      </span>
+                      {destinationCity && (
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                          {getCityHubLabel(destinationCity, lang)}
+                        </span>
+                      )}
+                    </div>
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                        pickerTarget === 'to' ? 'rotate-180 text-[#D97706]' : ''
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="swap-route-btn"
+                  onClick={handleSwapRoute}
+                  aria-label={lang === 'my' ? 'လမ်းကြောင်း ပြောင်းမည်' : 'Swap route'}
+                  className="h-11 w-11 rounded-full bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] flex items-center justify-center shadow-sm interactive-press shrink-0 cursor-pointer"
+                >
+                  <ArrowDownUp
+                    key={swapSpinKey}
+                    className={`h-4 w-4 ${swapSpinKey > 0 ? 'animate-swap-spin' : ''}`}
+                  />
+                </button>
+              </div>
+
+              {/* Inline Multi-City Selection Grid */}
+              {pickerTarget && (
+                <div
+                  data-testid="city-picker-panel"
+                  role="listbox"
+                  aria-label={
+                    pickerTarget === 'from'
+                      ? lang === 'my'
+                        ? 'ထွက်ခွာမည့်မြို့ ရွေးချယ်ရန်'
+                        : 'Select origin city'
+                      : lang === 'my'
+                        ? 'သွားမည့်မြို့ ရွေးချယ်ရန်'
+                        : 'Select destination city'
+                  }
+                  className="rounded-2xl border border-[#FFCE00]/70 bg-[#FFFDF5] dark:bg-slate-800/90 p-3 space-y-2.5 animate-panel-in"
+                >
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs font-extrabold text-[#1E2538] dark:text-[#FFCE00] inline-flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5" />
+                      {pickerTarget === 'from'
+                        ? lang === 'my'
+                          ? 'ထွက်ခွာမည့်မြို့ ရွေးချယ်ပါ'
+                          : 'Choose Origin City'
+                        : lang === 'my'
+                          ? 'သွားမည့်မြို့ ရွေးချယ်ပါ'
+                          : 'Choose Destination City'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPickerTarget(null)}
+                      className="text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                    >
+                      {t.common.close}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                    {activeCities.map((city) => {
+                      const isCurrent =
+                        pickerTarget === 'from'
+                          ? city.id === routeConfig.originCityId
+                          : city.id === routeConfig.destinationCityId;
+                      const isOpposite =
+                        pickerTarget === 'from'
+                          ? city.id === routeConfig.destinationCityId
+                          : city.id === routeConfig.originCityId;
+
+                      return (
+                        <button
+                          key={city.id}
+                          type="button"
+                          role="option"
+                          aria-selected={isCurrent}
+                          disabled={isOpposite}
+                          data-testid={`city-option-${city.id}`}
+                          onClick={() => handleSelectCity(pickerTarget, city.id)}
+                          className={`min-h-[48px] rounded-xl border px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors ${
+                            isCurrent
+                              ? 'bg-[#FFCE00] border-[#E5B800] text-[#1E2538] shadow-xs cursor-pointer'
+                              : isOpposite
+                                ? 'bg-slate-100 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-700/60 text-slate-400 dark:text-slate-500 opacity-60 cursor-not-allowed'
+                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-[#1E2538] dark:text-white hover:border-[#FFCE00] cursor-pointer interactive-press'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <span className="font-display text-sm font-extrabold block truncate">
+                              {getCityDisplayName(city, lang)}
+                            </span>
+                            <span
+                              className={`text-[10px] block truncate ${
+                                isCurrent
+                                  ? 'text-[#1E2538]/75 font-semibold'
+                                  : 'text-slate-400 dark:text-slate-400'
+                              }`}
+                            >
+                              {getCityHubLabel(city, lang)}
+                            </span>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-extrabold ${
+                              isCurrent
+                                ? 'bg-[#1E2538] text-[#FFCE00]'
+                                : isOpposite
+                                  ? 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+                                  : 'bg-[#FFF6CC] dark:bg-slate-800 text-[#1E2538] dark:text-[#FFCE00]'
+                            }`}
+                          >
+                            {isCurrent ? (
+                              <Check className="h-3 w-3 inline" />
+                            ) : isOpposite ? (
+                              pickerTarget === 'from'
+                                ? lang === 'my'
+                                  ? 'ပန်းတိုင်'
+                                  : 'Dest'
+                                : lang === 'my'
+                                  ? 'မူလ'
+                                  : 'Origin'
+                            ) : (
+                              city.code
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {routeError && (
+                <p role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400 px-1">
+                  {routeError}
+                </p>
+              )}
+            </div>
+
+            {/* 7-Day Horizontal UI Kit Calendar Strip */}
+            <div className="flex items-center gap-2">
+              <div className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                {dateChips.map((d, idx) => {
+                  const info = getDateChipInfo(d, lang);
+                  const active = d === date;
+                  const count = tripCountByDate.get(d) ?? 0;
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => {
+                        onChangeDate(d);
+                        onSelectTrip(null);
+                      }}
+                      className={`min-h-[58px] min-w-[68px] shrink-0 rounded-2xl border px-2.5 py-1.5 flex flex-col items-center justify-center interactive-press cursor-pointer ${
+                        active
+                          ? 'bg-[#FFCE00] text-[#1E2538] border-[#FFCE00] shadow-xs'
+                          : 'bg-white dark:bg-slate-800/80 text-[#1E2538] dark:text-slate-200 border-slate-200/80 dark:border-slate-700 hover:border-[#FFCE00]'
                       }`}
                     >
-                      {idx === 0
-                        ? t.common.today
-                        : idx === 1
-                          ? t.common.tomorrow
-                          : info.weekday}
-                    </span>
-                    <span className="text-xs sm:text-sm font-extrabold tabular-nums mt-1 leading-none">
-                      {info.dayNum} {info.monthShort}
-                    </span>
-                    <span className="mt-1 h-1.5 flex items-center justify-center">
-                      {count > 0 && (
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            active ? 'bg-[#1E2538]' : 'bg-[#FFCE00]'
-                          }`}
-                        />
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <span
+                        className={`text-[10px] font-bold leading-none ${
+                          active ? 'text-[#1E2538]/80' : 'text-slate-400 dark:text-slate-400'
+                        }`}
+                      >
+                        {idx === 0
+                          ? t.common.today
+                          : idx === 1
+                            ? t.common.tomorrow
+                            : info.weekday}
+                      </span>
+                      <span className="text-xs sm:text-sm font-extrabold tabular-nums mt-1 leading-none">
+                        {info.dayNum} {info.monthShort}
+                      </span>
+                      <span className="mt-1 h-1.5 flex items-center justify-center">
+                        {count > 0 && (
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              active ? 'bg-[#1E2538]' : 'bg-[#FFCE00]'
+                            }`}
+                          />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            <label
-              className="relative min-h-[58px] min-w-[50px] shrink-0 rounded-2xl border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800/80 flex items-center justify-center text-[#1E2538] dark:text-slate-200 hover:border-[#FFCE00] interactive-press cursor-pointer"
-              title={t.bookSeat.selectDate}
-            >
-              <Calendar className="h-5 w-5" />
-              <input
-                type="date"
-                aria-label={t.bookSeat.selectDate}
-                value={date}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    onChangeDate(e.target.value);
-                    onSelectTrip(null);
-                  }
-                }}
-                className="absolute inset-0 opacity-0 cursor-pointer"
-              />
-            </label>
+              <label
+                className="relative min-h-[58px] min-w-[50px] shrink-0 rounded-2xl border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800/80 flex items-center justify-center text-[#1E2538] dark:text-slate-200 hover:border-[#FFCE00] interactive-press cursor-pointer"
+                title={t.bookSeat.selectDate}
+              >
+                <Calendar className="h-5 w-5" />
+                <input
+                  type="date"
+                  aria-label={t.bookSeat.selectDate}
+                  value={date}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      onChangeDate(e.target.value);
+                      onSelectTrip(null);
+                    }
+                  }}
+                  className="absolute inset-0 opacity-0 cursor-pointer"
+                />
+              </label>
+            </div>
           </div>
         </div>
       </section>
@@ -403,31 +757,31 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
                       </div>
 
                       <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-                          <div>
-                            <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                              {t.common.from}
-                            </span>
-                            <span className="font-mono text-lg font-extrabold text-[#1E2538] dark:text-white tabular-nums">
-                              {formatMmk(lowestFare)}
-                            </span>
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={isSoldOut}
-                            onClick={() => onSelectTrip(trip.id)}
-                            className={`min-h-[42px] inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs sm:text-sm font-extrabold interactive-press cursor-pointer whitespace-nowrap ${
-                              isSoldOut
-                                ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
-                                : isSelected
-                                  ? 'bg-[#1E2538] dark:bg-[#FFCE00]/15 text-[#FFCE00] border border-transparent dark:border-[#FFCE00]/80'
-                                  : 'bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] shadow-xs'
-                            }`}
-                          >
-                            {isSoldOut ? t.bookSeat.soldOutBtn : t.bookSeat.selectSeatsBtn}
-                            {!isSoldOut && <ChevronRight className="h-4 w-4" />}
-                          </button>
+                        <div>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                            {t.common.from}
+                          </span>
+                          <span className="font-mono text-lg font-extrabold text-[#1E2538] dark:text-white tabular-nums">
+                            {formatMmk(lowestFare)}
+                          </span>
                         </div>
+
+                        <button
+                          type="button"
+                          disabled={isSoldOut}
+                          onClick={() => onSelectTrip(trip.id)}
+                          className={`min-h-[42px] inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs sm:text-sm font-extrabold interactive-press cursor-pointer whitespace-nowrap ${
+                            isSoldOut
+                              ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                              : isSelected
+                                ? 'bg-[#1E2538] dark:bg-[#FFCE00]/15 text-[#FFCE00] border border-transparent dark:border-[#FFCE00]/80'
+                                : 'bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] shadow-xs'
+                          }`}
+                        >
+                          {isSoldOut ? t.bookSeat.soldOutBtn : t.bookSeat.selectSeatsBtn}
+                          {!isSoldOut && <ChevronRight className="h-4 w-4" />}
+                        </button>
+                      </div>
                     </div>
                   </article>
                 );

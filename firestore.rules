@@ -90,6 +90,19 @@ service cloud.firestore {
         && data.status in ['Pending', 'Confirmed', 'Picked Up', 'Completed', 'Cancelled'];
     }
 
+    // Public can browse configured cities & routes; admins manage catalog.
+    match /cities/{cityId} {
+      allow get: if isValidId(cityId);
+      allow list: if true;
+      allow create, update, delete: if isValidId(cityId) && isAdmin();
+    }
+
+    match /routes/{routeId} {
+      allow get: if isValidId(routeId);
+      allow list: if true;
+      allow create, update, delete: if isValidId(routeId) && isAdmin();
+    }
+
     // Public can browse EV fleet; admins manage fleet.
     // During charter transactions, signed-in customer booking updates only activeSlots.
     match /cars/{carId} {

@@ -9,6 +9,7 @@ import type {
   Vehicle,
   VehicleSettlement,
 } from '../types';
+import { formatRouteCloudValue } from '../data/routesConfig';
 
 export const PAYMENT_METHODS: PaymentMethod[] = ['KBZPay', 'WavePay', 'AYA Pay', 'Cash'];
 
@@ -221,7 +222,7 @@ export function transactionsToCsv(
       b.date,
       b.time,
       b.type,
-      b.route === 'tgo-ygn' ? 'Taungoo -> Yangon' : 'Yangon -> Taungoo',
+      formatRouteCloudValue(b.route, b.originCityId, b.destinationCityId),
       veh?.model ?? b.vehicleId,
       veh?.plateNumber ?? '',
       b.type === 'charter' ? 'WHOLE CAR' : b.seatIds.join(' '),

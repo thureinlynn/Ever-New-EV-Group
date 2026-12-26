@@ -170,7 +170,7 @@ export interface TranslationStrings {
 
 export const TRANSLATIONS: Record<Language, TranslationStrings> = {
   my: {
-    brandTagline: 'တောင်ငူ ⇄ ရန်ကုန် EV အမြန်ယာဉ်',
+    brandTagline: 'မြန်မာမြို့ကြီးများ ချိတ်ဆက် EV အမြန်ယာဉ်',
     nav: {
       book: 'ထိုင်ခုံမှာ',
       charter: 'ကားငှား',
@@ -178,7 +178,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       profile: 'အကောင့်',
     },
     corridor: {
-      title: 'တောင်ငူ ⇄ ရန်ကုန် အမြန်လမ်း',
+      title: 'Ever New EV အမြန်လမ်း',
       distance: '၂၈၀ ကီလိုမီတာ',
       duration: '၄ နာရီ ၃၀ မိနစ်',
       evExpress: '၁၀၀% လျှပ်စစ်ကား',
@@ -266,7 +266,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     },
     fleet: {
       heroTitle: 'Ever New EV ယာဉ်တန်းများ',
-      heroSubtitle: 'တောင်ငူ ⇄ ရန်ကုန် ခရီးလမ်းအတွက် သက်တောင့်သက်သာရှိပြီး ခရီးဝေးမောင်းနှင်နိုင်သော ခေတ်မီလျှပ်စစ်ကားများ။',
+      heroSubtitle: 'မြို့ကြီးများအကြား သက်တောင့်သက်သာရှိပြီး ခရီးဝေးမောင်းနှင်နိုင်သော ခေတ်မီလျှပ်စစ်ကားများ။',
       charterThisCar: 'စင်းလုံးငှား ကြည့်မည်',
       charterRate: 'စင်းလုံးငှား ဈေးနှုန်း',
       capacity: 'လူဦးရေ',
@@ -337,7 +337,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     },
   },
   en: {
-    brandTagline: 'Taungoo ⇄ Yangon EV Express',
+    brandTagline: 'Myanmar Multi-City EV Express',
     nav: {
       book: 'Book Seat',
       charter: 'Charter',
@@ -345,7 +345,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
       profile: 'Profile',
     },
     corridor: {
-      title: 'Taungoo ⇄ Yangon Expressway',
+      title: 'Ever New EV Expressway',
       distance: '280 km',
       duration: '4h 30m',
       evExpress: '100% Electric',
@@ -389,7 +389,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     },
     bookSeat: {
       heroTitle: 'Reserve Your EV Taxi Seat',
-      heroSubtitle: 'Pick a published Taungoo ⇄ Yangon departure, choose your exact seat, and confirm instantly.',
+      heroSubtitle: 'Select your departure and destination cities, pick an exact seat, and confirm instantly.',
       selectRoute: 'Route',
       selectDate: 'Travel Date',
       scheduledTripsTitle: 'Published Departures',
@@ -433,7 +433,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     },
     fleet: {
       heroTitle: 'Ever New EV Fleet',
-      heroSubtitle: 'Long-range electric vehicles maintained for quiet, zero-emission comfort between Taungoo and Yangon.',
+      heroSubtitle: 'Long-range electric vehicles maintained for quiet, zero-emission comfort across Myanmar expressway cities.',
       charterThisCar: 'Check Charter Availability',
       charterRate: 'Charter Rate',
       capacity: 'Capacity',

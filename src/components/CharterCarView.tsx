@@ -5,9 +5,12 @@ import {
   ArrowDownUp,
   Ban,
   BatteryCharging,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Loader2,
+  MapPin,
   Phone,
   ShieldCheck,
   Users,
@@ -16,6 +19,7 @@ import {
 } from 'lucide-react';
 import type {
   Booking,
+  CityId,
   Language,
   PaymentMethod,
   RouteId,
@@ -24,6 +28,18 @@ import type {
   Vehicle,
 } from '../types';
 import type { TranslationStrings } from '../i18n/translations';
+import {
+  findRouteBetweenCities,
+  formatDistanceLabel,
+  formatDurationLabel,
+  getActiveCities,
+  getCityDisplayName,
+  getCityHubLabel,
+  getDefaultRoutePoints,
+  resolveRouteConfig,
+  swapRouteId,
+  validateCityPair,
+} from '../data/routesConfig';
 import {
   checkVehicleCharterAvailability,
   formatMmk,
@@ -93,6 +109,13 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
   const [paymentNote, setPaymentNote] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<'from' | 'to' | null>(null);
+  const [routeError, setRouteError] = useState('');
+
+  const activeCities = useMemo(() => getActiveCities(), []);
+  const routeConfig = useMemo(() => resolveRouteConfig(route), [route]);
+  const dynamicDistanceLabel = formatDistanceLabel(routeConfig.distanceKm, lang);
+  const dynamicDurationLabel = formatDurationLabel(routeConfig.durationMinutes, lang);
 
   const activeVehicles = useMemo(
     () => vehicles.filter((v) => v.active),
@@ -136,7 +159,26 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
   }, [activeVehicles, date, time, trips, bookings]);
 
   const availableCount = availabilityRows.filter((r) => r.availability.available).length;
-  const { from, to } = getRouteEndpoints(route, lang);
+  const { from, to } = getRouteEndpoints(routeConfig.id, lang);
+
+  const handleSelectCity = (target: 'from' | 'to', chosenCityId: CityId) => {
+    const nextFrom = target === 'from' ? chosenCityId : routeConfig.originCityId;
+    const nextTo = target === 'to' ? chosenCityId : routeConfig.destinationCityId;
+    const validation = validateCityPair(nextFrom, nextTo);
+    if (!validation.ok) {
+      setRouteError(
+        lang === 'my'
+          ? 'ထွက်ခွာမြို့နှင့် သွားမည့်မြို့ တူညီ၍ မရပါ။'
+          : validation.reason ?? 'Origin and destination cities must be different.'
+      );
+      return;
+    }
+    const nextRoute = findRouteBetweenCities(nextFrom, nextTo);
+    if (!nextRoute) return;
+    setRouteError('');
+    setPickerTarget(null);
+    onChangeRoute(nextRoute.id);
+  };
 
   const openModal = (vehicle: Vehicle) => {
     if (!currentUser && onRequireAuth) {
@@ -148,24 +190,9 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
     if (currentUser?.displayName && !passengerName) {
       setPassengerName(currentUser.displayName);
     }
-    setPickupPoint(
-      route === 'tgo-ygn'
-        ? lang === 'my'
-          ? 'တောင်ငူ မြို့တွင်း / ဟိုတယ်'
-          : 'Taungoo Door-to-Door Pickup'
-        : lang === 'my'
-          ? 'ရန်ကုန် လေဆိပ် / မြို့တွင်း'
-          : 'Yangon Airport / City Address'
-    );
-    setDropoffPoint(
-      route === 'tgo-ygn'
-        ? lang === 'my'
-          ? 'ရန်ကုန် လေဆိပ် / မြို့တွင်း'
-          : 'Yangon Airport / City Address'
-        : lang === 'my'
-          ? 'တောင်ငူ မြို့တွင်း'
-          : 'Taungoo City Address'
-    );
+    const defaults = getDefaultRoutePoints(routeConfig.id, lang, 'charter');
+    setPickupPoint(defaults.pickup);
+    setDropoffPoint(defaults.dropoff);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -226,18 +253,20 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
       {/* Taxi UI Kit Map-Backed Charter Card + Overlapping Floating Sheet */}
       <section className="rounded-3xl overflow-hidden shadow-[0_12px_32px_-12px_rgba(15,23,42,0.1)] border border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-900 transition-colors">
         <CorridorMapHero
-          route={route}
+          route={routeConfig.id}
+          originCityId={routeConfig.originCityId}
+          destinationCityId={routeConfig.destinationCityId}
           lang={lang}
-          durationLabel={t.corridor.duration}
-          distanceLabel={t.corridor.distance}
-          className="h-38 sm:h-44"
+          durationLabel={dynamicDurationLabel}
+          distanceLabel={dynamicDistanceLabel}
+          className="h-40 sm:h-48"
         />
 
         <div className="-mt-6 relative z-10 rounded-t-3xl bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.08)]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF6CC] dark:bg-[#FFCE00]/15 text-[#1E2538] dark:text-[#FFCE00] px-3 py-0.5 text-[11px] font-extrabold tracking-wide">
-                {t.corridor.evExpress} · {t.ticket.wholeCar}
+                {t.corridor.evExpress} · {t.ticket.wholeCar} · {dynamicDistanceLabel}
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#1E2538] dark:text-white mt-1 leading-[1.35]">
                 {t.charter.heroTitle}
@@ -251,20 +280,50 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
             </span>
           </div>
 
-          {/* Simple Route + Date + Time Picker */}
+          {/* Multi-City Route + Date + Time Picker */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-            <div className="md:col-span-5 flex items-center gap-2 rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 px-3.5 py-2.5">
-              <div className="min-w-0 flex-1">
-                <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                  {t.charter.routeLabel}
-                </span>
-                <span className="font-display text-sm font-extrabold text-[#1E2538] dark:text-white truncate block">
-                  {from} → {to}
-                </span>
+            <div className="md:col-span-5 flex items-center gap-2 rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 px-3.5 py-2">
+              <div className="min-w-0 flex-1 flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="charter-city-from"
+                  onClick={() => setPickerTarget((p) => (p === 'from' ? null : 'from'))}
+                  className="min-w-0 flex-1 text-left cursor-pointer group"
+                >
+                  <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                    {lang === 'my' ? 'မှ (From)' : 'From'}
+                  </span>
+                  <span className="font-display text-sm font-extrabold text-[#1E2538] dark:text-white group-hover:text-[#D97706] dark:group-hover:text-[#FFCE00] inline-flex items-center gap-1 truncate max-w-full">
+                    <span className="truncate">{from}</span>
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  </span>
+                </button>
+
+                <span className="text-slate-400 font-bold shrink-0">→</span>
+
+                <button
+                  type="button"
+                  data-testid="charter-city-to"
+                  onClick={() => setPickerTarget((p) => (p === 'to' ? null : 'to'))}
+                  className="min-w-0 flex-1 text-left cursor-pointer group"
+                >
+                  <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                    {lang === 'my' ? 'သို့ (To)' : 'To'}
+                  </span>
+                  <span className="font-display text-sm font-extrabold text-[#1E2538] dark:text-white group-hover:text-[#D97706] dark:group-hover:text-[#FFCE00] inline-flex items-center gap-1 truncate max-w-full">
+                    <span className="truncate">{to}</span>
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  </span>
+                </button>
               </div>
               <button
                 type="button"
-                onClick={() => onChangeRoute(route === 'tgo-ygn' ? 'ygn-tgo' : 'tgo-ygn')}
+                data-testid="charter-swap-route-btn"
+                onClick={() => {
+                  setRouteError('');
+                  setPickerTarget(null);
+                  onChangeRoute(swapRouteId(routeConfig.id));
+                }}
                 aria-label="Swap route"
                 className="h-9 w-9 rounded-full bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] flex items-center justify-center shrink-0 interactive-press cursor-pointer shadow-xs"
               >
@@ -304,6 +363,80 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
               />
             </div>
           </div>
+
+          {pickerTarget && (
+            <div
+              data-testid="charter-city-picker-panel"
+              className="rounded-2xl border border-[#FFCE00]/70 bg-[#FFFDF5] dark:bg-slate-800/90 p-3 space-y-2.5 animate-panel-in"
+            >
+              <div className="flex items-center justify-between px-1">
+                <span className="text-xs font-extrabold text-[#1E2538] dark:text-[#FFCE00] inline-flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5" />
+                  {pickerTarget === 'from'
+                    ? lang === 'my'
+                      ? 'ထွက်ခွာမည့်မြို့ ရွေးချယ်ပါ'
+                      : 'Choose Origin City'
+                    : lang === 'my'
+                      ? 'သွားမည့်မြို့ ရွေးချယ်ပါ'
+                      : 'Choose Destination City'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPickerTarget(null)}
+                  className="text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                >
+                  {t.common.close}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                {activeCities.map((city) => {
+                  const isCurrent =
+                    pickerTarget === 'from'
+                      ? city.id === routeConfig.originCityId
+                      : city.id === routeConfig.destinationCityId;
+                  const isOpposite =
+                    pickerTarget === 'from'
+                      ? city.id === routeConfig.destinationCityId
+                      : city.id === routeConfig.originCityId;
+
+                  return (
+                    <button
+                      key={city.id}
+                      type="button"
+                      disabled={isOpposite}
+                      data-testid={`charter-city-option-${city.id}`}
+                      onClick={() => handleSelectCity(pickerTarget, city.id)}
+                      className={`min-h-[46px] rounded-xl border px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors ${
+                        isCurrent
+                          ? 'bg-[#FFCE00] border-[#E5B800] text-[#1E2538] shadow-xs cursor-pointer'
+                          : isOpposite
+                            ? 'bg-slate-100 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-700/60 text-slate-400 opacity-60 cursor-not-allowed'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-[#1E2538] dark:text-white hover:border-[#FFCE00] cursor-pointer interactive-press'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="font-display text-sm font-extrabold block truncate">
+                          {getCityDisplayName(city, lang)}
+                        </span>
+                        <span className="text-[10px] opacity-75 block truncate">
+                          {getCityHubLabel(city, lang)}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[10px] font-extrabold shrink-0">
+                        {isCurrent ? <Check className="h-3.5 w-3.5 inline" /> : city.code}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {routeError && (
+            <p role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400 px-1">
+              {routeError}
+            </p>
+          )}
 
           <div className="flex items-start sm:items-center gap-2 rounded-2xl bg-[#FFF6CC]/75 dark:bg-yellow-950/30 border border-[#FFCE00]/50 dark:border-yellow-800/60 px-3.5 py-2.5 text-xs text-[#1E2538] dark:text-yellow-100">
             <ShieldCheck className="h-4 w-4 text-[#D97706] dark:text-[#FFCE00] shrink-0 mt-0.5 sm:mt-0" />

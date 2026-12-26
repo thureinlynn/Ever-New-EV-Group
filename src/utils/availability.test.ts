@@ -7,6 +7,8 @@ import {
   checkVehicleCharterAvailability,
   computeDailyAnalytics,
   computeEtaTime,
+  getRouteEndpoints,
+  getRouteLabel,
   getSeatLayout,
   getTripSeatCounts,
   getTripSeatManifest,
@@ -15,6 +17,20 @@ import {
   timesOverlap,
   toggleSeatLockIds,
 } from './availability';
+import {
+  buildDynamicCorridorCurve,
+  computeActiveRouteCamera,
+  findRouteBetweenCities,
+  formatDistanceLabel,
+  formatDurationLabel,
+  getDefaultRoutePoints,
+  projectCityToSvg,
+  projectPointToCamera,
+  resolveRouteConfig,
+  resolveRouteId,
+  swapRouteId,
+  validateCityPair,
+} from '../data/routesConfig';
 import type { Booking, Trip, Vehicle } from '../types';
 
 const sampleTrip: Trip = {
@@ -273,4 +289,84 @@ test('getVehicleBusySlots and syncVehicleActiveSlots list active orders and drop
   // Keeps cloud-only slot that isn't cancelled locally
   assert.equal(busyAfterComplete.some((s) => s.bookingId === 'bk-stale'), true);
 });
+
+test('multi-city route resolution preserves legacy Taungoo <-> Yangon strings and supports new city pairs', () => {
+  assert.equal(resolveRouteId('tgo-ygn'), 'tgo-ygn');
+  assert.equal(resolveRouteId('ygn-tgo'), 'ygn-tgo');
+  assert.equal(resolveRouteId('Taungoo -> Yangon'), 'tgo-ygn');
+  assert.equal(resolveRouteId('Yangon -> Taungon'), 'ygn-tgo');
+  assert.equal(resolveRouteId('Yangon -> Mandalay'), 'ygn-mdy');
+
+  const nptMdy = resolveRouteConfig('npt-mdy');
+  assert.equal(nptMdy.originCityId, 'naypyitaw');
+  assert.equal(nptMdy.destinationCityId, 'mandalay');
+  assert.equal(nptMdy.distanceKm, 265);
+
+  assert.equal(swapRouteId('ygn-mdy'), 'mdy-ygn');
+  assert.equal(swapRouteId('tgo-ygn'), 'ygn-tgo');
+});
+
+test('validateCityPair prevents selecting the same city for origin and destination', () => {
+  assert.equal(validateCityPair('taungoo', 'taungoo').ok, false);
+  assert.equal(validateCityPair('yangon', 'unknown-city').ok, false);
+  assert.equal(validateCityPair('yangon', 'mandalay').ok, true);
+  assert.equal(findRouteBetweenCities('taungoo', 'taungoo'), null);
+});
+
+test('multi-city labels, distances, and default pickup/dropoff points resolve in English and Burmese', () => {
+  const endpoints = getRouteEndpoints('ygn-npt', 'en');
+  assert.equal(endpoints.from, 'Yangon');
+  assert.equal(endpoints.to, 'Naypyitaw');
+  assert.match(getRouteLabel('ygn-mdy', 'my'), /ရန်ကုန်.*မန္တလေး/);
+  assert.equal(formatDistanceLabel(280, 'my'), '၂၈၀ ကီလိုမီတာ');
+  assert.equal(formatDurationLabel(270, 'en'), '4h 30m');
+
+  const pts = getDefaultRoutePoints('tgo-mdy', 'en', 'seat');
+  assert.match(pts.pickup, /Taungoo/);
+  assert.match(pts.dropoff, /Mandalay/);
+});
+
+test('dynamic SVG corridor map projection and Bézier curve update cleanly when cities change', () => {
+  const ygnPt = projectCityToSvg({ mapX: 20, mapY: 66 });
+  const mdyPt = projectCityToSvg({ mapX: 84, mapY: 27 });
+  assert.equal(ygnPt.x, 160);
+  assert.equal(ygnPt.y, 172);
+  assert.equal(mdyPt.x, 672);
+  assert.equal(mdyPt.y, 70);
+
+  const curve = buildDynamicCorridorCurve(ygnPt, mdyPt);
+  assert.match(curve.pathD, /^M 160 172 C /);
+  assert.match(curve.pathD, /672 70$/);
+  assert.ok(curve.midpoint.x > ygnPt.x && curve.midpoint.x < mdyPt.x);
+});
+
+test('computeActiveRouteCamera centers short, edge, and long routes at (400, 122) within safe bounds', () => {
+  const routes = [
+    ['tgo-ygn', { mapX: 54, mapY: 46 }, { mapX: 20, mapY: 66 }],
+    ['ygn-bgo', { mapX: 20, mapY: 66 }, { mapX: 36, mapY: 57 }],
+    ['npt-mdy', { mapX: 70, mapY: 36 }, { mapX: 84, mapY: 27 }],
+    ['ygn-mdy', { mapX: 20, mapY: 66 }, { mapX: 84, mapY: 27 }],
+  ] as const;
+
+  for (const [, origCity, destCity] of routes) {
+    const rawOrig = projectCityToSvg(origCity);
+    const rawDest = projectCityToSvg(destCity);
+    const cam = computeActiveRouteCamera(rawOrig, rawDest, 400, 122);
+    const pOrig = projectPointToCamera(rawOrig, cam);
+    const pDest = projectPointToCamera(rawDest, cam);
+
+    const midX = (pOrig.x + pDest.x) / 2;
+    const midY = (pOrig.y + pDest.y) / 2;
+    assert.ok(Math.abs(midX - 400) <= 1, `midX should be centered, got ${midX}`);
+    assert.ok(Math.abs(midY - 122) <= 1, `midY should be centered, got ${midY}`);
+    // Safe horizontal bounds even on narrow 390px mobile slice (~[137..663])
+    assert.ok(Math.min(pOrig.x, pDest.x) >= 210);
+    assert.ok(Math.max(pOrig.x, pDest.x) <= 590);
+    // Safe vertical bounds clearing header & -26px bottom sheet overlap
+    assert.ok(Math.min(pOrig.y, pDest.y) >= 70);
+    assert.ok(Math.max(pOrig.y, pDest.y) <= 174);
+  }
+});
+
+
 
