@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ClipboardList,
   Download,
   KeyRound,
@@ -105,6 +106,8 @@ export default function App() {
   // Cloud sync state & refs
   const cloudVehiclesSyncedRef = useRef(false);
   const cloudTripsSyncedRef = useRef(false);
+  const catalogHasErrorRef = useRef(false);
+  const [catalogSyncNonce, setCatalogSyncNonce] = useState(0);
   const [isCloudCatalogEmpty, setIsCloudCatalogEmpty] = useState(false);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [carsSyncError, setCarsSyncError] = useState<string | null>(null);
@@ -195,11 +198,12 @@ export default function App() {
     setHeaderAvatarFailed(false);
   }, [currentUser?.uid, currentUser?.photoUrl]);
 
-  // Real-time Firebase Spark public catalog (cars + trips) & Auth listener
+  // Real-time Firebase Spark public catalog (cars + trips); re-subscribes on retry or post-auth recovery
   useEffect(() => {
     if (!cloudRepository.isEnabled()) return;
 
     let cancelled = false;
+    catalogHasErrorRef.current = false;
 
     const unsubCatalog = cloudRepository.subscribePublicCatalog(
       (cloudVehicles) => {
@@ -225,16 +229,34 @@ export default function App() {
       },
       (err, source) => {
         if (cancelled) return;
+        catalogHasErrorRef.current = true;
         if (source === 'cars') setCarsSyncError(err.message);
         else setTripsSyncError(err.message);
       }
     );
+
+    return () => {
+      cancelled = true;
+      unsubCatalog();
+    };
+  }, [catalogSyncNonce]);
+
+  // Firebase Auth session listener
+  useEffect(() => {
+    if (!cloudRepository.isEnabled()) return;
+
+    let cancelled = false;
 
     const unsubAuth = cloudRepository.subscribeAuth((fbUser) => {
       if (!fbUser) {
         // Keep local demo session only if user explicitly signed in via offline demo fallback
         setCurrentUser((prev) => (prev?.provider === 'demo' ? prev : null));
         return;
+      }
+
+      if (catalogHasErrorRef.current) {
+        catalogHasErrorRef.current = false;
+        setCatalogSyncNonce((n) => n + 1);
       }
 
       void cloudRepository
@@ -253,7 +275,6 @@ export default function App() {
 
     return () => {
       cancelled = true;
-      unsubCatalog();
       unsubAuth();
     };
   }, []);
@@ -1038,6 +1059,16 @@ export default function App() {
     paymentNote: string;
     markAsPaid: boolean;
   }): Promise<AdminMutationResult> => {
+    const cleanPhone = payload.passengerPhone.trim();
+    if (cleanPhone.length < 6) {
+      return {
+        ok: false,
+        error:
+          lang === 'my'
+            ? 'ဖုန်းနံပါတ် အနည်းဆုံး ၆ လုံး ထည့်သွင်းပါ။'
+            : 'Please enter a valid phone number (at least 6 digits).',
+      };
+    }
     const vehicle = db.vehicles.find((v) => v.id === payload.trip.vehicleId);
     if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
 
@@ -1065,16 +1096,16 @@ export default function App() {
       type: 'seat',
       route: payload.trip.route,
       date: payload.trip.date,
-      time: payload.trip.departureTime,
+      time: normalizeTimeHHmm(payload.trip.departureTime),
       tripId: payload.trip.id,
       vehicleId: vehicle.id,
       seatIds: payload.seatIds,
-      passengerName: payload.passengerName,
-      passengerPhone: payload.passengerPhone,
-      pickupPoint: payload.pickupPoint,
-      dropoffPoint: payload.dropoffPoint,
+      passengerName: payload.passengerName.trim(),
+      passengerPhone: cleanPhone,
+      pickupPoint: payload.pickupPoint.trim(),
+      dropoffPoint: payload.dropoffPoint.trim(),
       paymentMethod: payload.paymentMethod,
-      paymentNote: payload.paymentNote || undefined,
+      paymentNote: payload.paymentNote.trim() || undefined,
       paymentStatus: payload.markAsPaid ? 'paid' : 'unpaid',
       paidAt: payload.markAsPaid ? nowIso : undefined,
       paidConfirmedBy: payload.markAsPaid ? adminEmail : undefined,
@@ -1374,6 +1405,38 @@ export default function App() {
           onDismiss={() => setBannerDismissed(true)}
         />
 
+        {isAdminUser &&
+          !adminOpen &&
+          ((carsSyncError || tripsSyncError || cloudSyncError) ?? '')
+            .toLowerCase()
+            .match(/permission|rules/) && (
+            <div
+              role="alert"
+              className="rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-red-900 dark:text-red-200"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="h-4.5 w-4.5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">
+                    {lang === 'my'
+                      ? 'Firestore Rules မတင်ရသေးပါ — Firebase Console တွင် Publish လုပ်ရန် လိုအပ်ပါသည်'
+                      : 'Firestore Rules Pending — Publish firestore.rules in Firebase Console'}
+                  </p>
+                  <p className="text-[11px] text-red-700/90 dark:text-red-300/90 mt-0.5">
+                    {carsSyncError || tripsSyncError || cloudSyncError}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdminOpen(true)}
+                className="self-start sm:self-center shrink-0 min-h-[34px] rounded-xl bg-red-600 hover:bg-red-700 text-white px-3.5 py-1.5 text-[11px] font-bold cursor-pointer interactive-press whitespace-nowrap"
+              >
+                {lang === 'my' ? 'Admin တွင် ပြင်ဆင်မည်' : 'Fix in Admin Console'}
+              </button>
+            </div>
+          )}
+
         <Suspense fallback={<ViewFallback />}>
           {adminOpen && isAdminUser && currentUser ? (
             <div key="admin-view" className="animate-view-in">
@@ -1386,6 +1449,12 @@ export default function App() {
                 t={t}
                 cloudSyncError={carsSyncError || tripsSyncError || cloudSyncError}
                 isCloudCatalogEmpty={isCloudCatalogEmpty}
+                onRetryCloudSync={() => {
+                  setCloudSyncError(null);
+                  setCarsSyncError(null);
+                  setTripsSyncError(null);
+                  setCatalogSyncNonce((n) => n + 1);
+                }}
                 onBackToProfile={() => {
                   setAdminOpen(false);
                   setActiveTab('profile');

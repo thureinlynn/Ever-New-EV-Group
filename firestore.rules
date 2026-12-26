@@ -1,24 +1,37 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
     function isSignedIn() {
       return request.auth != null;
+    }
+
+    function hasEmail() {
+      return isSignedIn() && request.auth.token.email != null;
     }
 
     function emailKey() {
       return request.auth.token.email.lower();
     }
 
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 160;
+    }
+
     function isPrimaryOwner() {
-      return isSignedIn()
-        && request.auth.token.email != null
-        && emailKey() == 'evernewev.app@gmail.com';
+      return hasEmail() && emailKey() == 'evernewev.app@gmail.com';
     }
 
     function isAdmin() {
       return isPrimaryOwner()
-        || (isSignedIn()
-          && request.auth.token.email != null
+        || (hasEmail()
           && exists(/databases/$(database)/documents/admins/$(emailKey()))
           && get(/databases/$(database)/documents/admins/$(emailKey())).data.active == true);
     }
@@ -31,87 +44,140 @@ service cloud.firestore {
       return t is string && t.matches('^\\d{2}:\\d{2}$');
     }
 
-    function isValidBookingCreate(data) {
+    function isValidBookingCommon(data) {
       return data.keys().hasAll([
           'referenceCode', 'type', 'route', 'date', 'departureTime',
           'carId', 'seats', 'customerName', 'phone',
           'pickup', 'dropoff', 'paymentMethod', 'totalFareMmk', 'status'
         ])
+        && data.keys().hasOnly([
+          'referenceCode', 'type', 'tripId', 'carId', 'route', 'date',
+          'departureTime', 'seats', 'customerName', 'phone', 'pickup', 'dropoff',
+          'paymentMethod', 'paymentNote', 'paymentStatus', 'paidAt',
+          'paidConfirmedBy', 'totalFareMmk', 'status', 'userId', 'userEmail', 'createdAt'
+        ])
+        && data.referenceCode is string && data.referenceCode.size() >= 3 && data.referenceCode.size() <= 32
         && data.type in ['seat', 'charter']
+        && (!('tripId' in data) || (data.tripId is string && data.tripId.size() <= 128))
+        && data.carId is string && data.carId.size() >= 1 && data.carId.size() <= 128
+        && data.route is string && data.route.size() >= 3 && data.route.size() <= 80
         && isValidDate(data.date)
         && isValidTime(data.departureTime)
         && data.seats is list
         && data.seats.size() <= 8
-        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
         && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 40
-        && data.pickup is string && data.pickup.size() <= 160
-        && data.dropoff is string && data.dropoff.size() <= 160
+        && data.pickup is string && data.pickup.size() <= 240
+        && data.dropoff is string && data.dropoff.size() <= 240
         && data.paymentMethod in ['KBZPay', 'WavePay', 'AYA Pay', 'Cash']
+        && (!('paymentNote' in data) || (data.paymentNote is string && data.paymentNote.size() <= 240))
         && (!('paymentStatus' in data) || data.paymentStatus == 'unpaid' || (data.paymentStatus == 'paid' && isAdmin()))
+        && (!('paidAt' in data) || (data.paidAt is string && data.paidAt.size() <= 64 && isAdmin()))
+        && (!('paidConfirmedBy' in data) || (data.paidConfirmedBy is string && data.paidConfirmedBy.size() <= 160 && isAdmin()))
         && data.totalFareMmk is number && data.totalFareMmk >= 1000
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128))
+        && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 160))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidBookingCreate(data) {
+      return isValidBookingCommon(data)
         && data.status in ['Pending', 'Confirmed'];
     }
 
+    function isValidBookingUpdate(data) {
+      return isValidBookingCommon(data)
+        && data.status in ['Pending', 'Confirmed', 'Picked Up', 'Completed', 'Cancelled'];
+    }
+
     // Public can browse EV fleet; admins manage fleet.
-    // During charter transactions, signed-in/guest booking updates only activeSlots.
+    // During charter transactions, signed-in customer booking updates only activeSlots.
     match /cars/{carId} {
-      allow read: if true;
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin()
-        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeSlots']);
+      allow get: if isValidId(carId);
+      allow list: if true;
+      allow create, delete: if isValidId(carId) && isAdmin();
+      allow update: if isValidId(carId) && (
+        isAdmin()
+        || (isSignedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeSlots'])
+          && request.resource.data.activeSlots is list
+          && request.resource.data.activeSlots.size() <= 200)
+      );
     }
 
     // Public can browse scheduled trips; admins publish/edit/delete.
-    // During seat transactions, booking updates only bookedSeatIds.
+    // During seat transactions, signed-in customer booking updates only bookedSeatIds.
     match /trips/{tripId} {
-      allow read: if true;
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin()
-        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookedSeatIds']);
+      allow get: if isValidId(tripId);
+      allow list: if true;
+      allow create, delete: if isValidId(tripId) && isAdmin();
+      allow update: if isValidId(tripId) && (
+        isAdmin()
+        || (isSignedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookedSeatIds'])
+          && request.resource.data.bookedSeatIds is list
+          && request.resource.data.bookedSeatIds.size() <= 10)
+      );
     }
 
-    // Customers may submit validated bookings; read own bookings or admin reads all.
+    // Signed-in customers may submit validated bookings; read own bookings or admin reads all.
     match /bookings/{bookingId} {
-      allow create: if isValidBookingCreate(request.resource.data);
-      allow read: if isAdmin()
+      allow create: if isValidId(bookingId)
+        && isSignedIn()
+        && isValidBookingCreate(request.resource.data)
+        && (isAdmin() || !('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid);
+      allow get: if isValidId(bookingId)
+        && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin()
         || (isSignedIn() && resource.data.userId == request.auth.uid);
-      allow update: if isAdmin();
-      allow delete: if isPrimaryOwner();
+      allow update: if isValidId(bookingId)
+        && isAdmin()
+        && isValidBookingUpdate(request.resource.data);
+      allow delete: if isValidId(bookingId) && isPrimaryOwner();
     }
 
     // User profile documents: users can read/write only their own profile and cannot escalate role.
     match /users/{uid} {
-      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
-      allow create: if isSignedIn() && request.auth.uid == uid
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isSignedIn()
+        && request.auth.uid == uid
         && (request.resource.data.role == 'user' || isAdmin());
-      allow update: if isSignedIn() && request.auth.uid == uid
+      allow update: if isValidId(uid)
+        && isSignedIn()
+        && request.auth.uid == uid
         && (request.resource.data.role == resource.data.role || isAdmin());
-      allow delete: if isPrimaryOwner();
+      allow delete: if isValidId(uid) && isPrimaryOwner();
     }
 
     // Admin directory keyed by lowercase email.
     // Users can check their own email doc; admins can view/add/remove non-owner admins.
     match /admins/{adminEmail} {
-      allow get: if isSignedIn() && (emailKey() == adminEmail || isAdmin());
+      allow get: if isValidEmailId(adminEmail)
+        && ((hasEmail() && emailKey() == adminEmail) || isAdmin());
       allow list: if isAdmin();
-      allow create, update: if isAdmin()
+      allow create, update: if isValidEmailId(adminEmail)
+        && isAdmin()
         && (adminEmail != 'evernewev.app@gmail.com' || isPrimaryOwner());
-      allow delete: if isAdmin() && adminEmail != 'evernewev.app@gmail.com';
+      allow delete: if isValidEmailId(adminEmail)
+        && isAdmin()
+        && adminEmail != 'evernewev.app@gmail.com';
     }
 
     // Admin ERP operating expenses & petty cash ledger.
     match /expenses/{expenseId} {
-      allow read, delete: if isAdmin();
-      allow create, update: if isAdmin()
+      allow get: if isValidId(expenseId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(expenseId)
+        && isAdmin()
         && request.resource.data.keys().hasAll(['date', 'category', 'description', 'amountMmk', 'paymentMethod'])
         && isValidDate(request.resource.data.date)
         && request.resource.data.category in ['Charging', 'Driver', 'Toll', 'Maintenance', 'Gate', 'Other']
+        && request.resource.data.description is string && request.resource.data.description.size() <= 200
         && request.resource.data.amountMmk is number && request.resource.data.amountMmk > 0
         && request.resource.data.paymentMethod in ['KBZPay', 'WavePay', 'AYA Pay', 'Cash'];
-    }
-
-    match /{document=**} {
-      allow read, write: if false;
+      allow delete: if isValidId(expenseId) && isAdmin();
     }
   }
 }

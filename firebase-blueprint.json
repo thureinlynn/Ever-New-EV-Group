@@ -2,91 +2,130 @@
   "entities": {
     "Vehicle": {
       "title": "Vehicle",
-      "description": "Registered Ever New EV fleet vehicle with photo URL stored in Firebase Storage",
+      "description": "Registered Ever New EV fleet vehicle with HTTPS photoUrl or compressed Spark-safe photoDataUrl",
       "type": "object",
       "properties": {
         "name": { "type": "string", "maxLength": 60 },
         "model": { "type": "string", "maxLength": 100 },
         "plateNumber": { "type": "string", "maxLength": 40 },
-        "layout": { "type": "string", "enum": ["5-seater", "7-seater"] },
-        "batteryRangeKm": { "type": "number", "minimum": 100, "maximum": 1200 },
-        "batteryNote": { "type": "string", "maxLength": 120 },
-        "charterPriceMmk": { "type": "number", "minimum": 10000 },
+        "seatTemplate": { "type": "string", "enum": ["5-seater", "7-seater"] },
+        "charterPrice": { "type": "number" },
         "photoUrl": { "type": "string", "maxLength": 1000 },
+        "photoDataUrl": { "type": "string", "maxLength": 350000 },
+        "active": { "type": "boolean" },
+        "batteryRangeKm": { "type": "number" },
+        "batteryNote": { "type": "string", "maxLength": 120 },
         "color": { "type": "string", "maxLength": 40 },
-        "features": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 40 } },
+        "features": { "type": "array" },
         "driverName": { "type": "string", "maxLength": 80 },
         "driverPhone": { "type": "string", "maxLength": 40 },
-        "active": { "type": "boolean" }
+        "activeSlots": { "type": "array" }
       },
-      "required": ["name", "model", "plateNumber", "layout", "charterPriceMmk", "active"]
+      "required": ["name", "model", "plateNumber", "seatTemplate", "charterPrice", "active"]
     },
     "Trip": {
       "title": "Trip",
-      "description": "Company-published scheduled trip along the Taungoo ⇄ Yangon corridor",
+      "description": "Company-published scheduled trip along the Taungoo <-> Yangon corridor",
       "type": "object",
       "properties": {
-        "vehicleId": { "type": "string", "maxLength": 80 },
-        "route": { "type": "string", "enum": ["tgo-ygn", "ygn-tgo"] },
+        "carId": { "type": "string", "maxLength": 128 },
+        "route": { "type": "string", "maxLength": 80 },
         "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
         "departureTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
-        "etaDurationMinutes": { "type": "number", "minimum": 60, "maximum": 720 },
-        "pricing": {
-          "type": "object",
-          "properties": {
-            "front": { "type": "number", "minimum": 1000 },
-            "window": { "type": "number", "minimum": 1000 },
-            "middle": { "type": "number", "minimum": 1000 }
-          },
-          "required": ["front", "window", "middle"]
-        },
-        "lockedSeatIds": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 10 } },
+        "etaDurationMinutes": { "type": "number" },
+        "seatPrices": { "type": "object" },
+        "lockedSeatIds": { "type": "array" },
+        "bookedSeatIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "cancelled"] },
         "notes": { "type": "string", "maxLength": 200 }
       },
-      "required": ["vehicleId", "route", "date", "departureTime", "pricing"]
+      "required": ["carId", "route", "date", "departureTime", "seatPrices"]
     },
     "Booking": {
       "title": "Booking",
       "description": "Individual seat or whole-car charter reservation",
       "type": "object",
       "properties": {
-        "referenceCode": { "type": "string", "maxLength": 24 },
+        "referenceCode": { "type": "string", "maxLength": 32 },
         "type": { "type": "string", "enum": ["seat", "charter"] },
-        "route": { "type": "string", "enum": ["tgo-ygn", "ygn-tgo"] },
+        "tripId": { "type": "string", "maxLength": 128 },
+        "carId": { "type": "string", "maxLength": 128 },
+        "route": { "type": "string", "maxLength": 80 },
         "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
-        "time": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
-        "tripId": { "type": "string", "maxLength": 80 },
-        "vehicleId": { "type": "string", "maxLength": 80 },
-        "seatIds": { "type": "array", "maxItems": 8, "items": { "type": "string", "maxLength": 10 } },
-        "passengerName": { "type": "string", "maxLength": 100 },
-        "passengerPhone": { "type": "string", "maxLength": 40 },
-        "pickupPoint": { "type": "string", "maxLength": 160 },
-        "dropoffPoint": { "type": "string", "maxLength": 160 },
+        "departureTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "seats": { "type": "array" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "pickup": { "type": "string", "maxLength": 240 },
+        "dropoff": { "type": "string", "maxLength": 240 },
         "paymentMethod": { "type": "string", "enum": ["KBZPay", "WavePay", "AYA Pay", "Cash"] },
-        "paymentNote": { "type": "string", "maxLength": 160 },
-        "totalFareMmk": { "type": "number", "minimum": 1000 },
+        "paymentNote": { "type": "string", "maxLength": 240 },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "paid"] },
+        "paidAt": { "type": "string", "maxLength": 64 },
+        "paidConfirmedBy": { "type": "string", "maxLength": 160 },
+        "totalFareMmk": { "type": "number" },
         "status": { "type": "string", "enum": ["Pending", "Confirmed", "Picked Up", "Completed", "Cancelled"] },
-        "createdAt": { "type": "string" }
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["referenceCode", "type", "route", "date", "time", "vehicleId", "passengerName", "passengerPhone", "totalFareMmk", "status"]
+      "required": [
+        "referenceCode", "type", "route", "date", "departureTime",
+        "carId", "seats", "customerName", "phone",
+        "pickup", "dropoff", "paymentMethod", "totalFareMmk", "status"
+      ]
     },
-    "StaffUser": {
-      "title": "StaffUser",
-      "description": "Authorized dispatch staff role registry keyed by Firebase Auth UID",
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated customer or staff profile",
       "type": "object",
       "properties": {
-        "email": { "type": "string" },
-        "displayName": { "type": "string" },
-        "role": { "type": "string", "enum": ["owner", "dispatcher", "driver"] },
-        "active": { "type": "boolean" }
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["user", "admin", "owner"] },
+        "provider": { "type": "string", "enum": ["password", "google", "demo"] },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "AdminAccount": {
+      "title": "AdminAccount",
+      "description": "Authorized dispatch admin account keyed by lowercase email",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "admin"] },
+        "active": { "type": "boolean" },
+        "addedBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string" }
       },
       "required": ["email", "role", "active"]
+    },
+    "ExpenseEntry": {
+      "title": "ExpenseEntry",
+      "description": "Operating expense entry for Admin ERP ledger",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "category": { "type": "string", "enum": ["Charging", "Driver", "Toll", "Maintenance", "Gate", "Other"] },
+        "description": { "type": "string", "maxLength": 200 },
+        "amountMmk": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["KBZPay", "WavePay", "AYA Pay", "Cash"] },
+        "vehicleId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["date", "category", "description", "amountMmk", "paymentMethod"]
     }
   },
   "firestore": {
-    "/vehicles/{vehicleId}": { "schema": { "$ref": "#/entities/Vehicle" }, "description": "Active EV taxi fleet registry" },
-    "/trips/{tripId}": { "schema": { "$ref": "#/entities/Trip" }, "description": "Scheduled Taungoo ⇄ Yangon trips" },
+    "/cars/{carId}": { "schema": { "$ref": "#/entities/Vehicle" }, "description": "Active EV taxi fleet registry" },
+    "/trips/{tripId}": { "schema": { "$ref": "#/entities/Trip" }, "description": "Scheduled Taungoo <-> Yangon trips" },
     "/bookings/{bookingId}": { "schema": { "$ref": "#/entities/Booking" }, "description": "Customer seat and charter bookings" },
-    "/staffUsers/{uid}": { "schema": { "$ref": "#/entities/StaffUser" }, "description": "Authorized company staff RBAC documents" }
+    "/users/{uid}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Customer and staff profile documents" },
+    "/admins/{adminEmail}": { "schema": { "$ref": "#/entities/AdminAccount" }, "description": "Authorized company admin accounts keyed by lowercase email" },
+    "/expenses/{expenseId}": { "schema": { "$ref": "#/entities/ExpenseEntry" }, "description": "Admin ERP operating expenses" }
   }
 }

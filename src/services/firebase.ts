@@ -1,6 +1,6 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
-import { getFirestore, type Firestore } from 'firebase/firestore';
+import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
 
 export enum OperationType {
   CREATE = 'create',
@@ -15,8 +15,17 @@ export interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
   path: string | null;
-  authEmail: string | null;
-  authUid: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
 }
 
 const env = import.meta.env;
@@ -47,23 +56,40 @@ let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
 
+const rawDatabaseId = env.VITE_FIREBASE_DATABASE_ID?.trim();
+const resolvedDatabaseId =
+  rawDatabaseId && !rawDatabaseId.startsWith('G-') ? rawDatabaseId : undefined;
+
 if (isFirebaseConfigured) {
   appInstance = initializeApp(firebaseConfig);
   authInstance = getAuth(appInstance);
-  const rawDatabaseId = env.VITE_FIREBASE_DATABASE_ID?.trim();
-  const databaseId =
-    rawDatabaseId && !rawDatabaseId.startsWith('G-') ? rawDatabaseId : undefined;
-  dbInstance = databaseId
-    ? getFirestore(appInstance, databaseId)
+  dbInstance = resolvedDatabaseId
+    ? getFirestore(appInstance, resolvedDatabaseId)
     : getFirestore(appInstance);
 }
 
+export const firebaseProjectId = firebaseConfig.projectId;
+export const firebaseDatabaseId = resolvedDatabaseId ?? '(default)';
 export const firebaseApp = appInstance;
 export const firebaseAuth = authInstance;
 export const firestoreDb = dbInstance;
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+async function validateFirestoreConnection(db: Firestore): Promise<void> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+
+if (dbInstance) {
+  void validateFirestoreConnection(dbInstance);
+}
 
 export function handleFirestoreError(
   error: unknown,
@@ -75,9 +101,19 @@ export function handleFirestoreError(
     error: error instanceof Error ? error.message : String(error),
     operationType,
     path,
-    authEmail: user?.email ?? null,
-    authUid: user?.uid ?? null,
+    authInfo: {
+      userId: user?.uid ?? null,
+      email: user?.email ?? null,
+      emailVerified: user?.emailVerified ?? null,
+      isAnonymous: user?.isAnonymous ?? null,
+      tenantId: user?.tenantId ?? null,
+      providerInfo:
+        user?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) ?? [],
+    },
   };
-  console.error('[Ever New EV Firebase]', JSON.stringify(info));
+  console.error('Firestore Error: ', JSON.stringify(info));
   return info;
 }

@@ -12,12 +12,14 @@ import {
   Copy,
   Database,
   Download,
+  ExternalLink,
   FileText,
   HardDrive,
   Loader2,
   LogOut,
   Plus,
   ReceiptText,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -57,7 +59,11 @@ import { CarSeatIcon } from './CarSeatIcon';
 import { ConfirmModal } from './ConfirmModal';
 import { appRepository } from '../services/repository';
 import { PRIMARY_OWNER_EMAIL } from '../services/cloudRepository';
-import { isFirebaseConfigured } from '../services/firebase';
+import {
+  firebaseDatabaseId,
+  firebaseProjectId,
+  isFirebaseConfigured,
+} from '../services/firebase';
 import firestoreRulesText from '../../firestore.rules?raw';
 
 type AdminSubTab = 'bookings' | 'seatSales' | 'trips' | 'fleet' | 'erp' | 'admins' | 'data';
@@ -92,6 +98,7 @@ interface AdminDashboardViewProps {
   t: TranslationStrings;
   cloudSyncError?: string | null;
   isCloudCatalogEmpty?: boolean;
+  onRetryCloudSync?: () => void;
   onBackToProfile: () => void;
   onLogout: () => void;
   onUpdateBookingStatus: (booking: Booking, status: BookingStatus) => Promise<AdminMutationResult>;
@@ -132,6 +139,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   t,
   cloudSyncError,
   isCloudCatalogEmpty = false,
+  onRetryCloudSync,
   onBackToProfile,
   onLogout,
   onUpdateBookingStatus,
@@ -388,8 +396,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     (cloudSyncError ?? '').toLowerCase().includes('permission') ||
     (cloudSyncError ?? '').toLowerCase().includes('rules');
 
+  const firebaseRulesConsoleUrl = firebaseProjectId
+    ? `https://console.firebase.google.com/project/${encodeURIComponent(firebaseProjectId)}/firestore/databases/${encodeURIComponent(
+        firebaseDatabaseId === '(default)' ? '-default-' : firebaseDatabaseId
+      )}/rules`
+    : 'https://console.firebase.google.com/';
+
   return (
-    <div className="space-y-5 pb-20 md:pb-0">
+    <div className="space-y-5 pb-6 md:pb-0">
       {/* Header Bar */}
       <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-[0_8px_28px_-10px_rgba(15,23,42,0.08)] overflow-hidden">
         <div className="h-2 w-full bg-[#FFCE00]" />
@@ -459,7 +473,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       )}
 
-      {/* Surface Firestore Sync or Rules Error Clearly with 1-Click Rules Copy */}
+      {/* Surface Firestore Sync or Rules Error Clearly with 1-Click Rules Copy + Console Link */}
       {(cloudSyncError || deleteVehicleError) && (
         <div
           role="alert"
@@ -470,33 +484,55 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <div className="space-y-1">
               <p className="font-bold">
                 {lang === 'my' ? 'Cloud Sync အမှားအယွင်း' : 'Cloud Sync Issue'}
+                {firebaseProjectId ? ` · ${firebaseProjectId} (${firebaseDatabaseId})` : ''}
               </p>
               <p className="leading-relaxed">{deleteVehicleError ?? cloudSyncError}</p>
               {isRulesError && (
                 <p className="text-[11px] text-red-700/90 dark:text-red-300/90 leading-relaxed">
                   {lang === 'my'
-                    ? 'Firebase Console → Firestore Database → Rules သို့ သွား၍ အောက်ပါ rules ကို Paste လုပ်ပြီး Publish နှိပ်ပါ။'
-                    : 'Fix: Copy rules below → open Firebase Console → Firestore Database → Rules → Paste & Publish.'}
+                    ? 'Firebase Console → Firestore Database → Rules သို့ သွား၍ firestore.rules ကို Paste လုပ်ပြီး Publish နှိပ်ပါ။ ထို့နောက် Retry Sync ကို နှိပ်ပါ။'
+                    : 'Fix: Copy rules → open Firebase Console Rules → Paste & Publish, then click Retry Sync.'}
                 </p>
               )}
             </div>
           </div>
 
           {isRulesError && (
-            <button
-              type="button"
-              onClick={() => void handleCopyRules()}
-              className="self-start sm:self-center shrink-0 min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-[11px] font-bold cursor-pointer interactive-press whitespace-nowrap"
-            >
-              {rulesCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {rulesCopied
-                ? lang === 'my'
-                  ? 'ကူးယူပြီး'
-                  : 'Copied!'
-                : lang === 'my'
-                  ? 'firestore.rules ကူးမည်'
-                  : 'Copy firestore.rules'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleCopyRules()}
+                className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-[11px] font-bold cursor-pointer interactive-press whitespace-nowrap"
+              >
+                {rulesCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {rulesCopied
+                  ? lang === 'my'
+                    ? 'ကူးယူပြီး'
+                    : 'Copied!'
+                  : lang === 'my'
+                    ? 'firestore.rules ကူးမည်'
+                    : 'Copy firestore.rules'}
+              </button>
+              <a
+                href={firebaseRulesConsoleUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border border-red-300 dark:border-red-700 text-red-700 dark:text-red-200 px-3 py-1.5 text-[11px] font-bold hover:bg-red-100/60 dark:hover:bg-red-900/40 whitespace-nowrap"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                {lang === 'my' ? 'Firebase Rules ဖွင့်မည်' : 'Open Firebase Rules'}
+              </a>
+              {onRetryCloudSync && (
+                <button
+                  type="button"
+                  onClick={onRetryCloudSync}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] text-[#FFCE00] px-3 py-1.5 text-[11px] font-bold cursor-pointer interactive-press whitespace-nowrap"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {lang === 'my' ? 'ပြန်ချိတ်မည်' : 'Retry Sync'}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -565,26 +601,41 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Desktop Sub-navigation Tabs (Mobile uses floating bottom Admin nav bar) */}
-      <div className="hidden md:flex items-center gap-1.5 p-1.5 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-xs rounded-2xl overflow-x-auto no-scrollbar">
-        {adminNavItems.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setSubTab(item.key)}
-            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer interactive-press ${
-              subTab === item.key
-                ? 'bg-[#FFCE00] text-[#1E2538] shadow-xs'
-                : 'text-slate-500 dark:text-slate-300 hover:text-[#1E2538] dark:hover:text-white'
-            }`}
-          >
-            <span className="inline-flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">
-              {item.icon}
-            </span>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {/* Admin Section Buttons (Symmetric grid: 2-2-2-1 on mobile, 4+3 balanced rows on desktop) */}
+      <nav
+        aria-label="Admin navigation"
+        className="grid grid-cols-2 md:grid-cols-12 gap-2 p-2.5 sm:p-2 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-xs rounded-2xl"
+      >
+        {adminNavItems.map((item, idx) => {
+          const active = subTab === item.key;
+          const spanClass =
+            idx < 4
+              ? 'col-span-1 md:col-span-3'
+              : idx < 6
+                ? 'col-span-1 md:col-span-4'
+                : 'col-span-2 md:col-span-4';
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setSubTab(item.key)}
+              aria-current={active ? 'page' : undefined}
+              title={item.label}
+              className={`${spanClass} w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors cursor-pointer interactive-press border ${
+                active
+                  ? 'bg-[#FFCE00] border-[#E5B800] text-[#1E2538] shadow-xs'
+                  : 'bg-[#F5F6FA] dark:bg-slate-800/80 border-slate-200/70 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-[#1E2538] dark:hover:text-white'
+              }`}
+            >
+              <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">
+                {item.icon}
+              </span>
+              <span className="sm:hidden truncate">{item.shortLabel}</span>
+              <span className="hidden sm:inline truncate">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* Tab Content */}
       {subTab === 'bookings' && (
@@ -1115,6 +1166,57 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               {dataMessage.text}
             </p>
           )}
+
+          {isFirebaseConfigured && (
+            <div className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <p className="text-xs font-extrabold text-[#1E2538] dark:text-white">
+                  {lang === 'my' ? 'Firestore Security Rules (Publish လုပ်ရန်)' : 'Firestore Security Rules'}
+                  {firebaseProjectId ? ` · ${firebaseProjectId} (${firebaseDatabaseId})` : ''}
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {lang === 'my'
+                    ? 'Firebase Console → Firestore Database → Rules သို့ သွား၍ Paste လုပ်ပြီး Publish နှိပ်ပါ (Vercel deploy တစ်ခုတည်းဖြင့် Rules မပြောင်းပါ)။'
+                    : 'Copy and publish these rules in Firebase Console → Firestore Database → Rules so fleet & bookings sync across devices.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyRules()}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] px-3.5 py-1.5 text-xs font-extrabold cursor-pointer interactive-press whitespace-nowrap"
+                >
+                  {rulesCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {rulesCopied
+                    ? lang === 'my'
+                      ? 'ကူးယူပြီး'
+                      : 'Copied!'
+                    : lang === 'my'
+                      ? 'firestore.rules ကူးမည်'
+                      : 'Copy firestore.rules'}
+                </button>
+                <a
+                  href={firebaseRulesConsoleUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[#1E2538] dark:text-slate-100 px-3.5 py-1.5 text-xs font-bold whitespace-nowrap"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  {lang === 'my' ? 'Rules ဖွင့်မည်' : 'Open Console'}
+                </a>
+                {onRetryCloudSync && (
+                  <button
+                    type="button"
+                    onClick={onRetryCloudSync}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] text-[#FFCE00] px-3.5 py-1.5 text-xs font-bold cursor-pointer interactive-press whitespace-nowrap"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    {lang === 'my' ? 'ပြန်ချိတ်မည်' : 'Retry Sync'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1142,36 +1244,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         onCancel={() => setVehicleToDelete(null)}
         onConfirm={() => void handleConfirmDeleteVehicle()}
       />
-
-      {/* Mobile Admin Console Bottom Navigation Tab Bar */}
-      <nav
-        aria-label="Admin navigation"
-        className="md:hidden fixed bottom-2.5 inset-x-2 z-50 h-16 px-1.5 rounded-full liquid-glass-yellow flex items-center gap-0.5 overflow-x-auto no-scrollbar print:hidden"
-      >
-        {adminNavItems.map((item) => {
-          const active = subTab === item.key;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setSubTab(item.key)}
-              aria-current={active ? 'page' : undefined}
-              className={`flex-1 min-w-[50px] h-12 rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-all cursor-pointer interactive-press ${
-                active
-                  ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
-                  : 'text-[#111827] hover:bg-white/25'
-              }`}
-            >
-              <span className="inline-flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">
-                {item.icon}
-              </span>
-              <span className="text-[9px] font-extrabold leading-none whitespace-nowrap">
-                {item.shortLabel}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
     </div>
   );
 };

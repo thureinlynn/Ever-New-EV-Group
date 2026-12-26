@@ -263,13 +263,13 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
       });
       return;
     }
-    if (!passengerName.trim() || !passengerPhone.trim()) {
+    if (!passengerName.trim() || passengerPhone.trim().length < 6) {
       setFeedback({
         kind: 'err',
         text:
           lang === 'my'
-            ? 'ခရီးသည် အမည်နှင့် ဖုန်းနံပါတ် ထည့်သွင်းပါ။'
-            : 'Enter passenger name and phone number.',
+            ? 'ခရီးသည် အမည်နှင့် ဖုန်းနံပါတ် (အနည်းဆုံး ၆ လုံး) ထည့်သွင်းပါ။'
+            : 'Enter passenger name and a valid phone number (at least 6 digits).',
       });
       return;
     }
