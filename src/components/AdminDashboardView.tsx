@@ -13,8 +13,11 @@ import {
   Database,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   HardDrive,
+  KeyRound,
   Loader2,
   LogOut,
   Plus,
@@ -59,6 +62,7 @@ import { CarSeatIcon } from './CarSeatIcon';
 import { ConfirmModal } from './ConfirmModal';
 import { appRepository } from '../services/repository';
 import { PRIMARY_OWNER_EMAIL } from '../services/cloudRepository';
+import { validateStaffAccountInput } from '../utils/staffValidation';
 import {
   firebaseDatabaseId,
   firebaseProjectId,
@@ -123,7 +127,7 @@ interface AdminDashboardViewProps {
   onDeleteTrip: (tripId: string) => Promise<AdminMutationResult>;
   onAddExpense: (entry: ExpenseEntry) => void;
   onDeleteExpense: (id: string) => void;
-  onAddAdmin: (admin: AdminAccount) => Promise<AdminMutationResult>;
+  onAddAdmin: (admin: AdminAccount, password: string) => Promise<AdminMutationResult>;
   onDeleteAdmin: (email: string) => Promise<AdminMutationResult>;
   onSeedInitialData: () => Promise<AdminMutationResult>;
   onReplaceDatabase: (next: AppDatabase) => void;
@@ -176,7 +180,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   // Admin account form state
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [showNewAdminPassword, setShowNewAdminPassword] = useState(false);
   const [newAdminRole, setNewAdminRole] = useState<'admin' | 'owner'>('admin');
+  const [addingAdmin, setAddingAdmin] = useState(false);
   const [adminMsg, setAdminMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -258,37 +265,53 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const handleAddAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdminMsg(null);
-    const cleanEmail = newAdminEmail.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
+
+    const validated = validateStaffAccountInput({
+      email: newAdminEmail,
+      displayName: newAdminName,
+      password: newAdminPassword,
+    });
+    if (!validated.ok) {
       setAdminMsg({
         kind: 'err',
-        text: lang === 'my' ? 'မှန်ကန်သော အီးမေးလ် ထည့်ပါ။' : 'Please enter a valid email address.',
+        text: lang === 'my' ? validated.errorMy : validated.errorEn,
       });
       return;
     }
 
-    const res = await onAddAdmin({
-      email: cleanEmail,
-      displayName: newAdminName.trim() || cleanEmail.split('@')[0],
-      role: newAdminRole,
-      active: true,
-      addedBy: currentUser.email,
-      createdAt: new Date().toISOString(),
-    });
+    setAddingAdmin(true);
+    try {
+      const res = await onAddAdmin(
+        {
+          email: validated.email,
+          displayName: validated.displayName,
+          role: newAdminRole,
+          active: true,
+          addedBy: currentUser.email,
+          createdAt: new Date().toISOString(),
+        },
+        validated.password
+      );
 
-    if (res.ok) {
-      setNewAdminEmail('');
-      setNewAdminName('');
-      setNewAdminRole('admin');
-      setAdminMsg({
-        kind: 'ok',
-        text:
-          lang === 'my'
-            ? `${cleanEmail} ကို Admin အဖြစ် ထည့်သွင်းပြီးပါပြီ။`
-            : `${cleanEmail} added as ${newAdminRole}.`,
-      });
-    } else {
-      setAdminMsg({ kind: 'err', text: res.error ?? 'Could not add admin.' });
+      if (res.ok) {
+        const addedRole = newAdminRole;
+        setNewAdminEmail('');
+        setNewAdminName('');
+        setNewAdminPassword('');
+        setShowNewAdminPassword(false);
+        setNewAdminRole('admin');
+        setAdminMsg({
+          kind: 'ok',
+          text:
+            lang === 'my'
+              ? `${validated.email} ကို စကားဝှက်ဖြင့် ${addedRole === 'owner' ? 'Owner' : 'Staff Admin'} အကောင့် ဖန်တီးပြီးပါပြီ။ Profile မှ Email + Password ဖြင့် ဝင်ရောက်နိုင်ပါသည်။`
+              : `${validated.email} created as ${addedRole}. They can now sign in with this email and password.`,
+        });
+      } else {
+        setAdminMsg({ kind: 'err', text: res.error ?? 'Could not add staff account.' });
+      }
+    } finally {
+      setAddingAdmin(false);
     }
   };
 
@@ -993,51 +1016,132 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </div>
               <div>
                 <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                  {lang === 'my' ? 'Admin အကောင့်အသစ် ထည့်သွင်းရန်' : 'Add Admin Account'}
+                  {lang === 'my' ? 'Staff / Admin အကောင့်အသစ် ဖန်တီးရန်' : 'Create Staff / Admin Account'}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   {lang === 'my'
-                    ? 'ထည့်သွင်းထားသော အီးမေးလ်ဖြင့် Profile မှ ဝင်ရောက်ပါက Admin Console ကို အလိုအလျောက် မြင်ရပါမည်။'
-                    : 'Any user who signs in with an email listed below gets Admin Console access.'}
+                    ? 'ဝန်ထမ်းအီးမေးလ်နှင့် စကားဝှက် သတ်မှတ်ပေးပါက Profile မှ Email + Password ဖြင့် တိုက်ရိုက် ဝင်ရောက်နိုင်ပါမည်။'
+                    : 'Set an email and login password so your staff member can sign in directly and access Admin Console.'}
                 </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <input
-                type="email"
-                required
-                value={newAdminEmail}
-                onChange={(e) => setNewAdminEmail(e.target.value)}
-                placeholder="staff@evernewev.com"
-                className="sm:col-span-5 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 text-sm focus:bg-white dark:focus:bg-slate-900 focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
-              />
-              <input
-                type="text"
-                value={newAdminName}
-                onChange={(e) => setNewAdminName(e.target.value)}
-                placeholder={lang === 'my' ? 'အမည်' : 'Display name'}
-                className="sm:col-span-3 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 text-sm focus:bg-white dark:focus:bg-slate-900 focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
-              />
-              <select
-                value={newAdminRole}
-                onChange={(e) => setNewAdminRole(e.target.value as 'admin' | 'owner')}
-                className="sm:col-span-2 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100"
-              >
-                <option value="admin">Admin</option>
-                <option value="owner">Owner</option>
-              </select>
-              <button
-                type="submit"
-                className="sm:col-span-2 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold cursor-pointer interactive-press"
-              >
-                <Plus className="h-4 w-4" />
-                {lang === 'my' ? 'ထည့်မည်' : 'Add'}
-              </button>
+              <div className="sm:col-span-4 space-y-1">
+                <label
+                  htmlFor="new-staff-email"
+                  className="block text-[11px] font-bold text-slate-600 dark:text-slate-300"
+                >
+                  {lang === 'my' ? 'ဝန်ထမ်း အီးမေးလ်' : 'Staff Email'}
+                </label>
+                <input
+                  id="new-staff-email"
+                  type="email"
+                  required
+                  value={newAdminEmail}
+                  onChange={(e) => setNewAdminEmail(e.target.value)}
+                  placeholder="staff@evernewev.com"
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 text-sm focus:bg-white dark:focus:bg-slate-900 focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
+                />
+              </div>
+
+              <div className="sm:col-span-3 space-y-1">
+                <label
+                  htmlFor="new-staff-name"
+                  className="block text-[11px] font-bold text-slate-600 dark:text-slate-300"
+                >
+                  {lang === 'my' ? 'အမည်' : 'Display Name'}
+                </label>
+                <input
+                  id="new-staff-name"
+                  type="text"
+                  value={newAdminName}
+                  onChange={(e) => setNewAdminName(e.target.value)}
+                  placeholder={lang === 'my' ? 'ဝန်ထမ်းအမည်' : 'Staff Name'}
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 text-sm focus:bg-white dark:focus:bg-slate-900 focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
+                />
+              </div>
+
+              <div className="sm:col-span-3 space-y-1">
+                <label
+                  htmlFor="new-staff-password"
+                  className="block text-[11px] font-bold text-slate-600 dark:text-slate-300"
+                >
+                  {lang === 'my' ? 'ဝင်ရောက်မည့် စကားဝှက်' : 'Login Password'}
+                </label>
+                <div className="relative">
+                  <KeyRound className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="new-staff-password"
+                    type={showNewAdminPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={newAdminPassword}
+                    onChange={(e) => setNewAdminPassword(e.target.value)}
+                    placeholder={lang === 'my' ? 'အနည်းဆုံး ၆ လုံး' : 'Min 6 characters'}
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 pl-8 pr-9 text-sm focus:bg-white dark:focus:bg-slate-900 focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewAdminPassword((v) => !v)}
+                    aria-label={showNewAdminPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    {showNewAdminPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 space-y-1">
+                <label
+                  htmlFor="new-staff-role"
+                  className="block text-[11px] font-bold text-slate-600 dark:text-slate-300"
+                >
+                  {lang === 'my' ? 'ရာထူး' : 'Role'}
+                </label>
+                <div className="flex gap-2">
+                  <select
+                    id="new-staff-role"
+                    value={newAdminRole}
+                    onChange={(e) => setNewAdminRole(e.target.value as 'admin' | 'owner')}
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100"
+                  >
+                    <option value="admin">Admin</option>
+                    <option value="owner">Owner</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="sm:col-span-12 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={addingAdmin}
+                  className="w-full sm:w-auto min-w-[140px] min-h-[42px] px-5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-bold cursor-pointer interactive-press"
+                >
+                  {addingAdmin ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  {addingAdmin
+                    ? lang === 'my'
+                      ? 'ဖန်တီးနေသည်...'
+                      : 'Creating...'
+                    : lang === 'my'
+                      ? 'အကောင့် ဖန်တီးမည်'
+                      : 'Create Staff Account'}
+                </button>
+              </div>
             </div>
 
             {adminMsg && (
               <p
+                role="status"
                 className={`rounded-xl px-3.5 py-2 text-xs font-semibold border ${
                   adminMsg.kind === 'ok'
                     ? 'bg-yellow-50 dark:bg-yellow-950/40 text-amber-900 dark:text-[#FFD302] border-yellow-300 dark:border-yellow-700/70'

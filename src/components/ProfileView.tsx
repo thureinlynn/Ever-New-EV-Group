@@ -12,6 +12,7 @@ import {
   LogOut,
   Moon,
   Pencil,
+  RefreshCw,
   ShieldCheck,
   Sun,
   Ticket,
@@ -59,6 +60,13 @@ interface ProfileViewProps {
   onSignOut: () => void;
   onOpenAdminConsole: () => void;
   onOpenOrders: () => void;
+  appBuildId?: string;
+  updateAvailable?: boolean;
+  isCheckingUpdate?: boolean;
+  isUpdatingApp?: boolean;
+  updateCheckResult?: 'idle' | 'up-to-date' | 'update-available' | 'offline';
+  onCheckForUpdate?: () => void;
+  onApplyAppUpdate?: () => void;
 }
 
 const GoogleIcon: React.FC = () => (
@@ -150,6 +158,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onSignOut,
   onOpenAdminConsole,
   onOpenOrders,
+  appBuildId = 'dev',
+  updateAvailable = false,
+  isCheckingUpdate = false,
+  isUpdatingApp = false,
+  updateCheckResult = 'idle',
+  onCheckForUpdate,
+  onApplyAppUpdate,
 }) => {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>(initialAuthMode);
   const [displayName, setDisplayName] = useState('');
@@ -497,6 +512,76 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           >
             English (EN)
           </button>
+        </div>
+      </div>
+
+      {/* App Version & One-Tap Update / Cache Refresh Row */}
+      <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="h-8 w-8 rounded-full bg-[#FFF6CC] dark:bg-[#FFCE00]/15 text-[#1E2538] dark:text-[#FFCE00] flex items-center justify-center shrink-0">
+            <RefreshCw className={`h-4 w-4 ${isCheckingUpdate || isUpdatingApp ? 'animate-spin' : ''}`} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-[#1E2538] dark:text-slate-200 flex items-center gap-1.5">
+              <span>{lang === 'my' ? 'App ဗားရှင်း' : 'App Version'}</span>
+              <span className="font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                {appBuildId}
+              </span>
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {updateAvailable
+                ? lang === 'my'
+                  ? 'ဗားရှင်းအသစ် ရရှိပါပြီ'
+                  : 'New version ready to load'
+                : updateCheckResult === 'up-to-date'
+                  ? lang === 'my'
+                    ? 'နောက်ဆုံးဗားရှင်း ဖြစ်နေပါသည်'
+                    : 'You are on the latest version'
+                  : updateCheckResult === 'offline'
+                    ? lang === 'my'
+                      ? 'အင်တာနက် ချိတ်ဆက်ထားခြင်း မရှိပါ'
+                      : 'Offline — reconnect to check updates'
+                    : lang === 'my'
+                      ? 'Cache ရှင်းပြီး နောက်ဆုံးဗားရှင်း ပြန်ယူနိုင်သည်'
+                      : 'Check for latest release & refresh cache'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {updateAvailable && onApplyAppUpdate ? (
+            <button
+              type="button"
+              disabled={isUpdatingApp}
+              onClick={onApplyAppUpdate}
+              className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-60 px-3 text-xs font-extrabold text-[#1E2538] interactive-press cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isUpdatingApp ? 'animate-spin' : ''}`} />
+              {lang === 'my' ? 'အပ်ဒိတ်လုပ်မည်' : 'Update Now'}
+            </button>
+          ) : (
+            onCheckForUpdate && (
+              <button
+                type="button"
+                disabled={isCheckingUpdate || isUpdatingApp}
+                onClick={onCheckForUpdate}
+                className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#FFF6CC]/60 dark:hover:bg-slate-700 disabled:opacity-60 px-3 text-xs font-bold text-[#1E2538] dark:text-slate-200 interactive-press cursor-pointer"
+              >
+                {lang === 'my' ? 'အပ်ဒိတ် စစ်မည်' : 'Check Updates'}
+              </button>
+            )
+          )}
+          {onApplyAppUpdate && (
+            <button
+              type="button"
+              disabled={isUpdatingApp}
+              onClick={onApplyAppUpdate}
+              title={lang === 'my' ? 'Cache ရှင်းပြီး Reload လုပ်မည်' : 'Clear cache & reload app'}
+              className="min-h-[34px] inline-flex items-center rounded-lg bg-[#F5F6FA] dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 px-3 text-xs font-bold text-slate-700 dark:text-slate-300 interactive-press cursor-pointer"
+            >
+              {lang === 'my' ? 'ပြန်လည်တင်' : 'Refresh'}
+            </button>
+          )}
         </div>
       </div>
     </section>

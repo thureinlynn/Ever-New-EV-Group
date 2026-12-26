@@ -41,7 +41,7 @@ export const missingFirebaseEnvVars: string[] = REQUIRED_ENV_KEYS.filter(
   ([, value]) => !value || String(value).trim() === ''
 ).map(([key]) => key);
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: env.VITE_FIREBASE_API_KEY ?? '',
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN ?? '',
   projectId: env.VITE_FIREBASE_PROJECT_ID ?? '',

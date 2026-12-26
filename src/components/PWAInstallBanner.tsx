@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, PlusSquare, Share, WifiOff, X } from 'lucide-react';
+import { Download, PlusSquare, RefreshCw, Share, WifiOff, X } from 'lucide-react';
 import type { TranslationStrings } from '../i18n/translations';
 import { BrandLogo } from './BrandLogo';
 
@@ -158,6 +158,52 @@ export const OfflineBar: React.FC<OfflineBarProps> = ({ isOnline, t }) => {
     <div className="bg-slate-900 text-white text-xs font-bold px-4 py-2 flex items-center justify-center gap-2">
       <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
       <span>{t.pwa.offlineBadge}</span>
+    </div>
+  );
+};
+
+interface AppUpdateBarProps {
+  visible: boolean;
+  isUpdating: boolean;
+  lang: 'my' | 'en';
+  onUpdate: () => void;
+}
+
+export const AppUpdateBar: React.FC<AppUpdateBarProps> = ({
+  visible,
+  isUpdating,
+  lang,
+  onUpdate,
+}) => {
+  if (!visible) return null;
+
+  return (
+    <div
+      data-testid="app-update-bar"
+      role="status"
+      aria-live="polite"
+      className="bg-[#1E2538] text-white border-b border-[#FFCE00]/40 px-4 py-2 flex items-center justify-center gap-3 text-xs"
+    >
+      <span className="font-semibold text-slate-100">
+        {lang === 'my'
+          ? 'Ever New EV ဗားရှင်းအသစ် ရရှိပါပြီ။'
+          : 'A newer version of Ever New EV is available.'}
+      </span>
+      <button
+        type="button"
+        disabled={isUpdating}
+        onClick={onUpdate}
+        className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-70 text-[#1E2538] px-3 py-1 font-extrabold cursor-pointer interactive-press whitespace-nowrap"
+      >
+        <RefreshCw className={`h-3.5 w-3.5 ${isUpdating ? 'animate-spin' : ''}`} />
+        {isUpdating
+          ? lang === 'my'
+            ? 'ပြင်ဆင်နေသည်...'
+            : 'Updating...'
+          : lang === 'my'
+            ? 'ယခု အပ်ဒိတ်လုပ်မည်'
+            : 'Update Now'}
+      </button>
     </div>
   );
 };

@@ -42,13 +42,19 @@ import {
   syncVehicleActiveSlots,
   toLocalDateString,
 } from './utils/availability';
+import {
+  mapStaffProvisionError,
+  validateStaffAccountInput,
+} from './utils/staffValidation';
 import { resolveRouteConfig } from './data/routesConfig';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { useAppVersionCheck } from './hooks/useAppVersionCheck';
 import { BrandLogo } from './components/BrandLogo';
 import { BookSeatView } from './components/BookSeatView';
 import type { AdminMutationResult } from './components/AdminFleetPanel';
 import {
+  AppUpdateBar,
   OfflineBar,
   PWAInlineNotice,
   PWAInstallModal,
@@ -92,6 +98,15 @@ export default function App() {
   const [lang, setLang] = useState<Language>(() => appRepository.loadLanguage());
   const [activeTab, setActiveTab] = useState<AppTab>('book');
   const [adminOpen, setAdminOpen] = useState(false);
+  const {
+    buildId: appBuildId,
+    updateAvailable,
+    isChecking: isCheckingUpdate,
+    isUpdating: isUpdatingApp,
+    checkResult: updateCheckResult,
+    checkForUpdate,
+    applyUpdate: applyAppUpdate,
+  } = useAppVersionCheck();
 
   const [db, setDb] = useState<AppDatabase>(() => appRepository.loadDatabase());
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(() =>
@@ -396,11 +411,12 @@ export default function App() {
       return { ok: false, error: t.admin.invalidCreds };
     }
     const { password: _pw, ...profile } = found;
+    const matchedAdmin = admins.find((a) => a.active && a.email.toLowerCase() === cleanEmail);
     const role: UserProfile['role'] =
       cleanEmail === PRIMARY_OWNER_EMAIL
         ? 'owner'
-        : admins.some((a) => a.active && a.email.toLowerCase() === cleanEmail)
-          ? 'admin'
+        : matchedAdmin
+          ? matchedAdmin.role
           : 'user';
     const synced = { ...profile, role };
     appRepository.saveUserSession(synced);
@@ -436,11 +452,12 @@ export default function App() {
     }
 
     const now = new Date().toISOString();
+    const matchedAdmin = admins.find((a) => a.active && a.email.toLowerCase() === cleanEmail);
     const role: UserProfile['role'] =
       cleanEmail === PRIMARY_OWNER_EMAIL
         ? 'owner'
-        : admins.some((a) => a.active && a.email.toLowerCase() === cleanEmail)
-          ? 'admin'
+        : matchedAdmin
+          ? matchedAdmin.role
           : 'user';
     const profile: UserProfile = {
       uid: `usr-${Date.now()}`,
@@ -1205,22 +1222,67 @@ export default function App() {
     return { ok: true };
   };
 
-  const handleAddAdmin = async (admin: AdminAccount): Promise<AdminMutationResult> => {
-    const emailLower = admin.email.toLowerCase();
-    setAdmins((prev) => {
-      const rest = prev.filter((a) => a.email.toLowerCase() !== emailLower);
-      return [...rest, { ...admin, email: emailLower }];
+  const handleAddAdmin = async (
+    admin: AdminAccount,
+    password: string
+  ): Promise<AdminMutationResult> => {
+    const validated = validateStaffAccountInput({
+      email: admin.email,
+      displayName: admin.displayName,
+      password,
     });
+    if (!validated.ok) {
+      return {
+        ok: false,
+        error: lang === 'my' ? validated.errorMy : validated.errorEn,
+      };
+    }
+
+    const emailLower = validated.email;
+    const normalizedAdmin: AdminAccount = {
+      ...admin,
+      email: emailLower,
+      displayName: validated.displayName,
+    };
+
+    let provisionedUid = `staff-${Date.now()}`;
     if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
       try {
-        await cloudRepository.saveAdmin(admin);
+        const provisioned = await cloudRepository.provisionStaffAccount(
+          emailLower,
+          validated.password,
+          validated.displayName
+        );
+        provisionedUid = provisioned.uid;
+        await cloudRepository.saveAdmin(normalizedAdmin);
       } catch (err) {
         return {
           ok: false,
-          error: formatSyncErr(err, 'Failed to save admin.'),
+          error: mapStaffProvisionError(err, lang),
         };
       }
     }
+
+    // Save local directory credential so offline/demo sign-in with email + password works too
+    const now = new Date().toISOString();
+    appRepository.saveLocalUser(
+      {
+        uid: provisionedUid,
+        email: emailLower,
+        displayName: validated.displayName,
+        photoUrl: DEFAULT_USER_AVATAR_URL,
+        role: normalizedAdmin.role,
+        provider: cloudRepository.isEnabled() && currentUser?.provider !== 'demo' ? 'password' : 'demo',
+        createdAt: now,
+        updatedAt: now,
+      },
+      validated.password
+    );
+
+    setAdmins((prev) => {
+      const rest = prev.filter((a) => a.email.toLowerCase() !== emailLower);
+      return [...rest, normalizedAdmin];
+    });
     return { ok: true };
   };
 
@@ -1324,10 +1386,16 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F6FA] text-[#1E2538] dark:bg-[#0B101B] dark:text-slate-100 transition-colors duration-200">
       <OfflineBar isOnline={isOnline} t={t} />
+      <AppUpdateBar
+        visible={updateAvailable && isOnline}
+        isUpdating={isUpdatingApp}
+        lang={lang}
+        onUpdate={() => void applyAppUpdate()}
+      />
 
       {/* Floating Liquid-Glass Transparent Yellow Header */}
       <div className="sticky top-0 z-30 px-2.5 sm:px-4 pt-2.5 pointer-events-none">
-        <header className="pointer-events-auto max-w-7xl mx-auto h-14 sm:h-16 rounded-2xl liquid-glass-yellow px-3.5 sm:px-5 flex items-center justify-between gap-3 sm:gap-6 transition-all duration-200">
+        <header className="pointer-events-auto max-w-7xl mx-auto h-14 sm:h-16 rounded-2xl liquid-glass-yellow px-3.5 sm:px-5 flex items-center justify-between gap-3 sm:gap-6 transition-[background-color,box-shadow,border-color] duration-200">
           <button
             type="button"
             onClick={() => handleSelectNav('book')}
@@ -1342,7 +1410,7 @@ export default function App() {
           {/* Desktop Nav */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-1 bg-white/25 dark:bg-white/20 border border-white/40 dark:border-white/25 p-1 rounded-2xl text-sm font-bold backdrop-blur-md"
+            className="hidden md:flex items-center gap-1 bg-white/35 dark:bg-white/20 border border-white/50 dark:border-white/25 p-1 rounded-2xl text-sm font-bold"
           >
             {navItems.map((item) => {
               const active = !adminOpen && activeTab === item.id;
@@ -1551,8 +1619,6 @@ export default function App() {
                   onSelectBooking={(booking) =>
                     setTicketModalState({ booking, mode: 'detail' })
                   }
-                  onGoToBookSeat={() => setActiveTab('book')}
-                  onGoToCharter={() => setActiveTab('charter')}
                   onGoToSignIn={() => handleGoToAuth('signin')}
                 />
               )}
@@ -1578,6 +1644,13 @@ export default function App() {
                   onSignOut={handleSignOut}
                   onOpenAdminConsole={() => setAdminOpen(true)}
                   onOpenOrders={() => handleSelectNav('orders')}
+                  appBuildId={appBuildId}
+                  updateAvailable={updateAvailable}
+                  isCheckingUpdate={isCheckingUpdate}
+                  isUpdatingApp={isUpdatingApp}
+                  updateCheckResult={updateCheckResult}
+                  onCheckForUpdate={() => void checkForUpdate({ manual: true })}
+                  onApplyAppUpdate={() => void applyAppUpdate()}
                 />
               )}
             </div>
@@ -1601,7 +1674,7 @@ export default function App() {
       {!(adminOpen && isAdminUser && currentUser) && (
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden fixed bottom-3 inset-x-3 z-40 h-16 px-2 rounded-full liquid-glass-yellow grid grid-cols-4 items-center transition-all duration-200"
+          className="md:hidden fixed bottom-3 inset-x-3 z-40 h-16 px-2 rounded-full liquid-glass-yellow grid grid-cols-4 items-center transition-[background-color,box-shadow,border-color] duration-200"
         >
           {navItems.map((item) => {
             const active = activeTab === item.id;

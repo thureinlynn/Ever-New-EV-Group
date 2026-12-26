@@ -5,11 +5,50 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!assets/|sw\\.js$|workbox-.*\\.js$|registerSW\\.js$|manifest\\.webmanifest$|apple-touch-icon\\.png$|pwa-.*\\.png$|icon\\.svg$|favicon\\.ico$).*)",
+      "source": "/((?!assets/|version\\.json$|sw\\.js$|workbox-.*\\.js$|registerSW\\.js$|manifest\\.webmanifest$|apple-touch-icon\\.png$|pwa-.*\\.png$|icon\\.svg$|favicon\\.ico$).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "Pragma",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "Pragma",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/version.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "Pragma",
+          "value": "no-cache"
+        }
+      ]
+    },
     {
       "source": "/sw.js",
       "headers": [
@@ -46,12 +85,21 @@
         },
         {
           "key": "Cache-Control",
-          "value": "public, max-age=3600"
+          "value": "no-cache, no-store, must-revalidate"
         }
       ]
     },
     {
-      "source": "/assets/(.*)",
+      "source": "/assets/aistudio/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=86400"
+        }
+      ]
+    },
+    {
+      "source": "/assets/((?!aistudio/).*)",
       "headers": [
         {
           "key": "Cache-Control",

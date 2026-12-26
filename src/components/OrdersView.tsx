@@ -10,7 +10,6 @@ import {
   Copy,
   FileText,
   History,
-  KeyRound,
   ReceiptText,
   Ticket,
   UserRound,
@@ -42,8 +41,6 @@ interface OrdersViewProps {
   lang: Language;
   t: TranslationStrings;
   onSelectBooking: (booking: Booking) => void;
-  onGoToBookSeat: () => void;
-  onGoToCharter: () => void;
   onGoToSignIn: () => void;
 }
 
@@ -74,12 +71,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   lang,
   t,
   onSelectBooking,
-  onGoToBookSeat,
-  onGoToCharter,
   onGoToSignIn,
 }) => {
   const [bookingTab, setBookingTab] = useState<BookingFilterTab>('all');
-  const [copiedRef, setCopiedRef] = useState(false);
+  const [copiedRefCode, setCopiedRefCode] = useState<string | null>(null);
 
   const vehicleMap = useMemo(() => {
     const map = new Map<string, Vehicle>();
@@ -129,28 +124,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     return myBookings;
   }, [bookingTab, activeBookingsList, rideHistoryList, myBookings]);
 
-  const activeBooking = activeBookingsList[0] ?? null;
-  const activeVehicle = activeBooking ? vehicleMap.get(activeBooking.vehicleId) : undefined;
-  const activeStepIdx = activeBooking
-    ? PROGRESS_STEPS.findIndex((s) => s.key === activeBooking.status)
-    : -1;
-  const activeSeatsLabel = activeBooking
-    ? activeBooking.type === 'charter'
-      ? t.ticket.wholeCar
-      : activeBooking.seatIds
-          .map((id) =>
-            activeVehicle
-              ? getSeatLayout(activeVehicle.layout).find((s) => s.id === id)?.code ?? id
-              : id
-          )
-          .join(', ')
-    : '';
-
   const copyBookingRef = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
-      setCopiedRef(true);
-      setTimeout(() => setCopiedRef(false), 1800);
+      setCopiedRefCode(code);
+      setTimeout(() => {
+        setCopiedRefCode((prev) => (prev === code ? null : prev));
+      }, 1800);
     } catch {
       // Clipboard unavailable
     }
@@ -175,7 +155,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   : 'Sign in to track your live trip status, open booking invoices, and view paid receipts.'}
               </p>
             </div>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+            <div className="flex items-center justify-center pt-1">
               <button
                 type="button"
                 onClick={onGoToSignIn}
@@ -183,14 +163,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               >
                 <UserRound className="h-4 w-4" />
                 {lang === 'my' ? 'အကောင့်ဝင် / ဖွင့်ရန်' : 'Sign In to View Orders'}
-              </button>
-              <button
-                type="button"
-                onClick={onGoToBookSeat}
-                className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 px-5 text-sm font-bold text-white interactive-press cursor-pointer"
-              >
-                <CarSeatIcon className="h-4 w-4 text-[#FFCE00]" />
-                {t.nav.book}
               </button>
             </div>
           </div>
@@ -203,34 +175,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     <div className="max-w-3xl mx-auto space-y-5 animate-view-in">
       {/* Golden Hero Summary Banner */}
       <section className="rounded-3xl bg-[#FFCE00] text-[#1E2538] dark:bg-gradient-to-br dark:from-[#1E2538] dark:to-[#111827] dark:text-white border border-[#E5B800]/40 dark:border-slate-800 shadow-[0_14px_34px_-12px_rgba(30,37,56,0.18)] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#1E2538]/75 dark:text-[#FFCE00]">
-              <ClipboardList className="h-3.5 w-3.5" />
-              {lang === 'my' ? 'အော်ဒါနှင့် ခရီးစဉ်များ' : 'Orders & Trips'}
-            </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold mt-0.5 leading-tight">
-              {lang === 'my' ? 'ကျွန်ုပ်၏ ဘိုကင်အခြေအနေ' : 'My Orders'}
-            </h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onGoToBookSeat}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-[#FFCE00] dark:hover:bg-[#FFD93B] text-white dark:text-[#1E2538] px-3.5 text-xs font-extrabold interactive-press cursor-pointer"
-            >
-              <CarSeatIcon className="h-3.5 w-3.5 text-[#FFCE00] dark:text-[#1E2538]" />
-              {t.nav.book}
-            </button>
-            <button
-              type="button"
-              onClick={onGoToCharter}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-white/80 hover:bg-white dark:bg-slate-800 dark:hover:bg-slate-700 text-[#1E2538] dark:text-white px-3.5 text-xs font-extrabold interactive-press cursor-pointer"
-            >
-              <KeyRound className="h-3.5 w-3.5" />
-              {t.nav.charter}
-            </button>
-          </div>
+        <div>
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#1E2538]/75 dark:text-[#FFCE00]">
+            <ClipboardList className="h-3.5 w-3.5" />
+            {lang === 'my' ? 'အော်ဒါနှင့် ခရီးစဉ်များ' : 'Orders & Trips'}
+          </p>
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold mt-0.5 leading-tight">
+            {lang === 'my' ? 'ကျွန်ုပ်၏ ဘိုကင်အခြေအနေ' : 'My Orders'}
+          </h1>
         </div>
 
         {/* 3 Quick Order Metrics */}
@@ -262,138 +214,175 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
       </section>
 
-      {/* Current Active Booking Status Card */}
-      {activeBooking ? (
-        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-[#FFCE00]/70 dark:border-slate-800 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.1)] p-5 sm:p-6 space-y-4 animate-card-in">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="relative h-16 w-24 sm:h-20 sm:w-28 rounded-2xl overflow-hidden bg-[#F5F6FA] dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shrink-0 shadow-xs">
-                <VehicleCardImage
-                  src={activeVehicle?.photoUrl || activeVehicle?.photoDataUrl || ''}
-                  alt={activeVehicle?.model ?? 'EV Taxi'}
-                  fallbackSrc={REAL_BZ3X_PHOTO}
-                  className="h-full w-full"
-                />
-                {activeVehicle?.plateNumber && (
-                  <span className="absolute bottom-1 inset-x-1 text-center truncate font-mono text-[8px] sm:text-[9px] font-extrabold bg-[#1E2538]/85 text-[#FFCE00] rounded-md px-1 py-0.5 leading-none">
-                    {activeVehicle.plateNumber}
-                  </span>
-                )}
-              </div>
+      {/* Current Active Booking Status Cards (supports multiple active orders) */}
+      {activeBookingsList.length > 0 ? (
+        <div className="space-y-4" data-testid="active-orders-list">
+          {activeBookingsList.map((activeBooking, activeIdx) => {
+            const activeVehicle = vehicleMap.get(activeBooking.vehicleId);
+            const activeStepIdx = PROGRESS_STEPS.findIndex((s) => s.key === activeBooking.status);
+            const activeSeatsLabel =
+              activeBooking.type === 'charter'
+                ? t.ticket.wholeCar
+                : activeBooking.seatIds
+                    .map((id) =>
+                      activeVehicle
+                        ? getSeatLayout(activeVehicle.layout).find((s) => s.id === id)?.code ?? id
+                        : id
+                    )
+                    .join(', ');
+            const isCopied = copiedRefCode === activeBooking.referenceCode;
 
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <p className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-[#D97706] dark:text-[#FFCE00]">
-                    {lang === 'my' ? 'လက်ရှိ ခရီးစဉ် အခြေအနေ' : 'Current Order Status'}
-                  </p>
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                      activeBooking.paymentStatus === 'paid'
-                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
-                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
-                    }`}
-                  >
-                    {activeBooking.paymentStatus === 'paid' ? (
-                      <>
-                        <BadgeCheck className="h-3 w-3" />
-                        {t.ticket.statusPaid}
-                      </>
-                    ) : (
-                      <>
-                        <Clock className="h-3 w-3" />
-                        {t.ticket.statusUnpaid}
-                      </>
-                    )}
-                  </span>
-                </div>
-                <h2 className="font-display text-base sm:text-lg font-extrabold text-[#1E2538] dark:text-white mt-0.5 leading-snug">
-                  {getRouteLabel(activeBooking.route, lang)}
-                </h2>
-                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 truncate">
-                  {activeBooking.date} · {formatTimeDisplay(activeBooking.time)} ·{' '}
-                  {activeVehicle?.model ?? activeBooking.vehicleId}
-                </p>
-                <p className="text-[11px] font-bold text-[#1E2538] dark:text-slate-200 mt-0.5 truncate">
-                  {activeSeatsLabel}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => copyBookingRef(activeBooking.referenceCode)}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-[#F5F6FA] dark:bg-slate-800 hover:bg-[#FFF6CC] dark:hover:bg-slate-700 px-3 py-1.5 font-mono text-xs font-extrabold text-[#1E2538] dark:text-white shrink-0 interactive-press cursor-pointer"
-            >
-              {copiedRef ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-              {activeBooking.referenceCode}
-            </button>
-          </div>
-          <div className="sm:hidden flex items-center justify-between gap-2 -mt-1">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              {t.ticket.referenceCode}
-            </span>
-            <button
-              type="button"
-              onClick={() => copyBookingRef(activeBooking.referenceCode)}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#F5F6FA] dark:bg-slate-800 px-2.5 py-1 font-mono text-[11px] font-extrabold text-[#1E2538] dark:text-white cursor-pointer"
-            >
-              {copiedRef ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-              {activeBooking.referenceCode}
-            </button>
-          </div>
-
-          {/* 4-Step Live Status Progress */}
-          <div className="grid grid-cols-4 gap-2 pt-1">
-            {PROGRESS_STEPS.map((st, idx) => {
-              const done = idx <= activeStepIdx;
-              return (
-                <div key={st.key} className="space-y-1.5">
-                  <div
-                    className={`h-2 rounded-full transition-colors ${
-                      done ? 'bg-[#FFCE00]' : 'bg-slate-200 dark:bg-slate-800'
-                    }`}
-                  />
-                  <p
-                    className={`text-[10px] sm:text-[11px] font-bold leading-tight ${
-                      done ? 'text-[#1E2538] dark:text-white' : 'text-slate-400 dark:text-slate-500'
-                    }`}
-                  >
-                    {lang === 'my' ? st.labelMy : st.labelEn}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300">
-              <CheckCircle2 className="h-4 w-4 text-[#F59E0B] dark:text-[#FFCE00]" />
-              {activeBooking.status} · {activeBooking.paymentMethod}
-            </span>
-            <div className="flex items-center gap-3">
-              <span className="font-mono text-base font-extrabold text-[#1E2538] dark:text-white tabular-nums">
-                {formatMmk(activeBooking.totalFareMmk)}
-              </span>
-              <button
-                type="button"
-                onClick={() => onSelectBooking(activeBooking)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] px-3.5 py-2 text-xs font-extrabold text-[#1E2538] interactive-press cursor-pointer shadow-2xs"
+            return (
+              <section
+                key={activeBooking.id}
+                data-testid="current-order-status-card"
+                className="rounded-3xl bg-white dark:bg-slate-900 border border-[#FFCE00]/70 dark:border-slate-800 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.1)] p-5 sm:p-6 space-y-4 animate-card-in"
               >
-                {activeBooking.paymentStatus === 'paid' ? (
-                  <>
-                    <ReceiptText className="h-3.5 w-3.5" />
-                    {lang === 'my' ? 'ပြေစာကြည့်ရန်' : 'View Receipt'}
-                  </>
-                ) : (
-                  <>
-                    <FileText className="h-3.5 w-3.5" />
-                    {lang === 'my' ? 'Invoice ကြည့်ရန်' : 'View Invoice'}
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </section>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="relative h-16 w-24 sm:h-20 sm:w-28 rounded-2xl overflow-hidden bg-[#F5F6FA] dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shrink-0 shadow-xs">
+                      <VehicleCardImage
+                        src={activeVehicle?.photoUrl || activeVehicle?.photoDataUrl || ''}
+                        alt={activeVehicle?.model ?? 'EV Taxi'}
+                        fallbackSrc={REAL_BZ3X_PHOTO}
+                        className="h-full w-full"
+                      />
+                      {activeVehicle?.plateNumber && (
+                        <span className="absolute bottom-1 inset-x-1 text-center truncate font-mono text-[8px] sm:text-[9px] font-extrabold bg-[#1E2538]/85 text-[#FFCE00] rounded-md px-1 py-0.5 leading-none">
+                          {activeVehicle.plateNumber}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-[#D97706] dark:text-[#FFCE00]">
+                          {lang === 'my' ? 'လက်ရှိ ခရီးစဉ် အခြေအနေ' : 'Current Order Status'}
+                          {activeBookingsList.length > 1
+                            ? ` · ${activeIdx + 1}/${activeBookingsList.length}`
+                            : ''}
+                        </p>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                            activeBooking.paymentStatus === 'paid'
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                          }`}
+                        >
+                          {activeBooking.paymentStatus === 'paid' ? (
+                            <>
+                              <BadgeCheck className="h-3 w-3" />
+                              {t.ticket.statusPaid}
+                            </>
+                          ) : (
+                            <>
+                              <Clock className="h-3 w-3" />
+                              {t.ticket.statusUnpaid}
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      <h2 className="font-display text-base sm:text-lg font-extrabold text-[#1E2538] dark:text-white mt-0.5 leading-snug">
+                        {getRouteLabel(activeBooking.route, lang)}
+                      </h2>
+                      <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 truncate">
+                        {activeBooking.date} · {formatTimeDisplay(activeBooking.time)} ·{' '}
+                        {activeVehicle?.model ?? activeBooking.vehicleId}
+                      </p>
+                      <p className="text-[11px] font-bold text-[#1E2538] dark:text-slate-200 mt-0.5 truncate">
+                        {activeSeatsLabel}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void copyBookingRef(activeBooking.referenceCode)}
+                    className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-[#F5F6FA] dark:bg-slate-800 hover:bg-[#FFF6CC] dark:hover:bg-slate-700 px-3 py-1.5 font-mono text-xs font-extrabold text-[#1E2538] dark:text-white shrink-0 interactive-press cursor-pointer"
+                  >
+                    {isCopied ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    {activeBooking.referenceCode}
+                  </button>
+                </div>
+                <div className="sm:hidden flex items-center justify-between gap-2 -mt-1">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {t.ticket.referenceCode}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void copyBookingRef(activeBooking.referenceCode)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#F5F6FA] dark:bg-slate-800 px-2.5 py-1 font-mono text-[11px] font-extrabold text-[#1E2538] dark:text-white cursor-pointer"
+                  >
+                    {isCopied ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    {activeBooking.referenceCode}
+                  </button>
+                </div>
+
+                {/* 4-Step Live Status Progress */}
+                <div className="grid grid-cols-4 gap-2 pt-1">
+                  {PROGRESS_STEPS.map((st, idx) => {
+                    const done = idx <= activeStepIdx;
+                    return (
+                      <div key={st.key} className="space-y-1.5">
+                        <div
+                          className={`h-2 rounded-full transition-colors ${
+                            done ? 'bg-[#FFCE00]' : 'bg-slate-200 dark:bg-slate-800'
+                          }`}
+                        />
+                        <p
+                          className={`text-[10px] sm:text-[11px] font-bold leading-tight ${
+                            done
+                              ? 'text-[#1E2538] dark:text-white'
+                              : 'text-slate-400 dark:text-slate-500'
+                          }`}
+                        >
+                          {lang === 'my' ? st.labelMy : st.labelEn}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300">
+                    <CheckCircle2 className="h-4 w-4 text-[#F59E0B] dark:text-[#FFCE00]" />
+                    {activeBooking.status} · {activeBooking.paymentMethod}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-base font-extrabold text-[#1E2538] dark:text-white tabular-nums">
+                      {formatMmk(activeBooking.totalFareMmk)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectBooking(activeBooking)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] px-3.5 py-2 text-xs font-extrabold text-[#1E2538] interactive-press cursor-pointer shadow-2xs"
+                    >
+                      {activeBooking.paymentStatus === 'paid' ? (
+                        <>
+                          <ReceiptText className="h-3.5 w-3.5" />
+                          {lang === 'my' ? 'ပြေစာကြည့်ရန်' : 'View Receipt'}
+                        </>
+                      ) : (
+                        <>
+                          <FileText className="h-3.5 w-3.5" />
+                          {lang === 'my' ? 'Invoice ကြည့်ရန်' : 'View Invoice'}
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </section>
+            );
+          })}
+        </div>
       ) : (
         <section className="rounded-3xl bg-white dark:bg-slate-900 border border-dashed border-slate-200 dark:border-slate-700 p-6 text-center space-y-3">
           <div className="mx-auto h-12 w-12 rounded-2xl bg-[#FFF6CC] dark:bg-[#FFCE00]/15 text-[#1E2538] dark:text-[#FFCE00] flex items-center justify-center">

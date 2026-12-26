@@ -5,13 +5,27 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+function createBuildId(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(
+    now.getUTCHours()
+  )}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}`;
+}
+
+export default defineConfig(({command}) => {
+  const appBuildId = command === 'build' ? createBuildId() : 'dev';
+
   return {
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(appBuildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: null,
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',
@@ -24,7 +38,7 @@ export default defineConfig(() => {
           name: 'Ever New EV Group',
           short_name: 'Ever New EV',
           description:
-            'Electric Vehicle (EV) taxi seat booking and whole-car charter between Taungoo and Yangon, Myanmar.',
+            'Electric Vehicle (EV) taxi seat booking and whole-car charter across Myanmar.',
           theme_color: '#FFD302',
           background_color: '#FFFFFF',
           display: 'standalone',
@@ -53,16 +67,64 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
+          // Disable cache-first NavigationRoute so online users always fetch the newest index.html first.
+          navigateFallback: null,
+          ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^__ev_v$/],
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,woff,woff2}'],
+          // Keep install precache strictly to hashed JS/CSS + fonts (never index.html or unhashed images),
+          // so precacheAndRoute never shadows our NetworkFirst HTML navigation strategy.
+          globPatterns: ['**/*.{js,css,woff,woff2}'],
           globIgnores: [
+            '**/index.html',
+            '**/version.json',
+            '**/assets/aistudio/**',
             '**/assets/aistudio/1247883-full_*',
             '**/assets/aistudio/taxi-booking-app-ui-kit*',
             '**/assets/aistudio/01-Preview_Image*',
             '**/assets/aistudio/1000300793_*',
           ],
-          cleanupOutdatedCaches: true,
           runtimeCaching: [
+            {
+              // Never cache version.json so devices always detect new deploys immediately.
+              urlPattern: ({url}) => url.pathname === '/version.json',
+              handler: 'NetworkOnly',
+            },
+            {
+              // Always ask network first for app HTML navigations; fall back to cache offline or after 3s.
+              urlPattern: ({request}) => request.mode === 'navigate',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'evernew-html-shell',
+                networkTimeoutSeconds: 3,
+                expiration: {
+                  maxEntries: 5,
+                  maxAgeSeconds: 60 * 60 * 24,
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
+            },
+            {
+              // Unhashed media assets load fast from cache and silently refresh in background when updated.
+              urlPattern: ({url}) =>
+                url.pathname.startsWith('/assets/aistudio/') ||
+                /\.(?:png|jpg|jpeg|svg|webp)$/i.test(url.pathname),
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'evernew-media-assets',
+                expiration: {
+                  maxEntries: 40,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -98,6 +160,25 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      // Emit /version.json into dist/ so running apps & installed PWAs can verify deploy freshness.
+      {
+        name: 'emit-app-version-json',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          if (!fs.existsSync(distDir)) return;
+          const payload = JSON.stringify(
+            {
+              buildId: appBuildId,
+              builtAt: new Date().toISOString(),
+            },
+            null,
+            2
+          );
+          fs.writeFileSync(path.resolve(distDir, 'version.json'), payload, 'utf-8');
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

@@ -13,9 +13,11 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { deleteApp, initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
   EmailAuthProvider,
+  getAuth,
   onAuthStateChanged,
   reauthenticateWithCredential,
   signInWithEmailAndPassword,
@@ -44,6 +46,7 @@ import { formatRouteCloudValue, resolveRouteConfig } from '../data/routesConfig'
 import { isSafePhotoDataUrl } from '../utils/imageCompression';
 import {
   firebaseAuth,
+  firebaseConfig,
   firestoreDb,
   googleProvider,
   handleFirestoreError,
@@ -935,6 +938,55 @@ export const cloudRepository = {
       if (isPermissionDenied(error)) return null;
       handleFirestoreError(error, OperationType.LIST, COLLECTIONS.admins);
       return null;
+    }
+  },
+
+  async provisionStaffAccount(
+    email: string,
+    password: string,
+    displayName: string
+  ): Promise<{ uid: string; alreadyExisted: boolean }> {
+    if (!isFirebaseConfigured || !firebaseAuth) {
+      throw new Error('Firebase Auth is not configured.');
+    }
+    const cleanEmail = normalizeEmail(email);
+    const trimmedName = displayName.trim() || cleanEmail.split('@')[0];
+    const secondaryApp = initializeApp(
+      firebaseConfig,
+      `evernew-staff-provision-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    );
+    const secondaryAuth = getAuth(secondaryApp);
+
+    try {
+      try {
+        const cred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, password);
+        await updateProfile(cred.user, {
+          displayName: trimmedName,
+          photoURL: DEFAULT_USER_AVATAR_URL,
+        });
+        return { uid: cred.user.uid, alreadyExisted: false };
+      } catch (err) {
+        const code =
+          err && typeof err === 'object' && 'code' in err
+            ? String((err as { code?: unknown }).code ?? '')
+            : '';
+        if (code === 'auth/email-already-in-use') {
+          // Verify that the provided password matches the existing account so staff login works immediately
+          const existingCred = await signInWithEmailAndPassword(
+            secondaryAuth,
+            cleanEmail,
+            password
+          );
+          if (trimmedName && existingCred.user.displayName !== trimmedName) {
+            await updateProfile(existingCred.user, { displayName: trimmedName }).catch(() => {});
+          }
+          return { uid: existingCred.user.uid, alreadyExisted: true };
+        }
+        throw err;
+      }
+    } finally {
+      await signOut(secondaryAuth).catch(() => {});
+      await deleteApp(secondaryApp).catch(() => {});
     }
   },
 
