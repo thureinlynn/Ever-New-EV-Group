@@ -51,20 +51,53 @@ Ready to deploy directly on **Vercel** + **Firebase Spark Plan** (zero Blaze pla
 
 ---
 
-## 3. Troubleshooting Login Issues
-- **`auth/unauthorized-domain`**: Add your Vercel domain (e.g., `your-app.vercel.app`) to *Firebase Console → Authentication → Settings → Authorized domains*.
+## 3. Connect a Custom Subdomain from Squarespace (Keep Root Nameservers)
+Do **not** change Squarespace root nameservers or root `@` / `www` records. Only add DNS records for your chosen subdomain (example below uses `app.<domain>`):
+
+### Option A — Vercel (Active target with `vercel.json`)
+1. In **Vercel → Project Settings → Domains**, add `app.<domain>`.
+2. In **Squarespace → Domains → DNS Settings → Custom Records**, add the **exact** record Vercel displays (no trailing dot):
+   - **Type:** `CNAME` · **Host:** `app` · **Data:** value shown by Vercel (typically `cname.vercel-dns.com` or project-specific `*.vercel-dns-*.com`)
+   - *(If Vercel requests ownership verification)* **Type:** `TXT` · **Host:** `_vercel` · **Data:** `vc-domain-verify=...` exactly as shown in Vercel.
+3. Optional: set `VITE_APP_URL=https://app.<domain>` in **Vercel → Project Settings → Environment Variables** and redeploy so `<link rel="canonical">`, `og:url`, `og:image`, `robots.txt`, and `sitemap.xml` use your subdomain.
+4. Keep `VITE_FIREBASE_AUTH_DOMAIN=<project-id>.firebaseapp.com` (default recommended for `signInWithPopup` on Vercel).
+   - *Only* switch `VITE_FIREBASE_AUTH_DOMAIN` to `app.<domain>` if you also add Vercel reverse-proxy rewrites for `/__/auth/*` and `/__/firebase/*` to `https://<project-id>.firebaseapp.com` and add `https://app.<domain>/__/auth/handler` to Google Cloud OAuth redirect URIs.
+
+### Option B — Firebase Hosting (Active target with `firebase.json`)
+1. Build and deploy hosting:
+   ```bash
+   VITE_APP_URL=https://app.<domain> npm run build
+   npx firebase-tools deploy --only hosting,firestore:rules
+   ```
+2. In **Firebase Console → Hosting → Add custom domain**, enter `app.<domain>`.
+3. In **Squarespace → Domains → DNS Settings → Custom Records**, add the **exact** records Firebase Hosting displays (typically `A` / `TXT` verification records for `app`, leaving root `@` and `www` untouched).
+4. Wait for SSL certificate status to show **Connected** (typically 15–60 min after DNS propagation). Firebase Hosting serves `/__/auth/*` automatically on your subdomain.
+
+### Firebase Console → Authentication → Settings → Authorized Domains
+Ensure **all** applicable hostnames are listed:
+- `app.<domain>` (your custom Squarespace subdomain)
+- `<project-id>.firebaseapp.com` (default Firebase authDomain)
+- `<project-id>.web.app` (if using Firebase Hosting)
+- `<your-project>.vercel.app` (if using Vercel)
+- `localhost` (local dev)
+
+---
+
+## 4. Troubleshooting Login Issues
+- **`auth/unauthorized-domain`**: Add your exact subdomain (e.g., `app.<domain>`) to *Firebase Console → Authentication → Settings → Authorized domains*.
 - **`auth/operation-not-allowed`**: Enable **Google** and/or **Email/Password** under *Firebase Console → Authentication → Sign-in method*.
 - **`auth/invalid-credential` / `auth/user-not-found`**: Switch to **Create Account** to register the email first, or verify the password set in *Firebase Console → Authentication → Users*.
-- **`auth/popup-blocked`**: Allow popups for your Vercel site in the browser settings, then try **Continue with Google** again.
+- **`auth/popup-blocked`**: Allow popups for your subdomain in the browser settings, then try **Continue with Google** again.
 - **Data not loading from Firestore**: Run `npx firebase-tools deploy --only firestore:rules` so public reads for `cars` and `trips` are enabled.
 
 ---
 
-## 4. Launch Checklist
-- [ ] Vercel domain added to **Firebase Authorized Domains**.
-- [ ] **Google** and **Email/Password** providers enabled in Firebase Auth.
-- [ ] `firestore.rules` deployed via Firebase CLI.
-- [ ] Replace any demo/weak passwords in Firebase Auth with strong production passwords.
-- [ ] Add any additional dispatch staff emails under **Admin Console → Admins**.
-- [ ] Test **Google Sign-In**, **Email/Password Sign-Up**, and concurrent seat booking on the live Vercel HTTPS URL.
+## 5. Post-Deploy Verification Checklist
+- [ ] `https://app.<domain>` loads over HTTPS with a valid SSL certificate (root Squarespace site untouched).
+- [ ] `https://app.<domain>/version.json` returns JSON (`buildId`, `builtAt`) with `Cache-Control: no-cache, no-store, must-revalidate`.
+- [ ] `https://app.<domain>/robots.txt` returns plain text (not SPA HTML); `sitemap.xml` present if `VITE_APP_URL` was set.
+- [ ] `https://app.<domain>/default-avatar.svg` and `/manifest.webmanifest` load directly with correct MIME types.
+- [ ] Response headers include `Cross-Origin-Opener-Policy: same-origin-allow-popups` and `X-Content-Type-Options: nosniff`.
+- [ ] Test **Google Sign-In**, **Email/Password Sign-Up**, **Password Reset**, and concurrent seat booking on `https://app.<domain>`.
+- [ ] Confirm **Admin Console → Admins** staff creation works and new staff can sign in.
 - [ ] Install the PWA on Android Chrome and iPhone Safari over HTTPS.

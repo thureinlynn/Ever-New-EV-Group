@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 function createBuildId(): string {
@@ -13,8 +13,22 @@ function createBuildId(): string {
   )}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}`;
 }
 
-export default defineConfig(({command}) => {
+function resolvePublicOrigin(raw: string | undefined): string {
+  const value = raw?.trim();
+  if (!value || value === 'MY_APP_URL') return '';
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+export default defineConfig(({command, mode}) => {
   const appBuildId = command === 'build' ? createBuildId() : 'dev';
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const publicOrigin = resolvePublicOrigin(env.VITE_APP_URL ?? process.env.VITE_APP_URL);
 
   return {
     define: {
@@ -93,8 +107,9 @@ export default defineConfig(({command}) => {
               handler: 'NetworkOnly',
             },
             {
-              // Always ask network first for app HTML navigations; fall back to cache offline or after 3s.
-              urlPattern: ({request}) => request.mode === 'navigate',
+              // Always ask network first for app HTML navigations (never intercept Firebase reserved /__/ paths).
+              urlPattern: ({request, url}) =>
+                request.mode === 'navigate' && !url.pathname.startsWith('/__/'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'evernew-html-shell',
@@ -177,6 +192,49 @@ export default defineConfig(({command}) => {
             2
           );
           fs.writeFileSync(path.resolve(distDir, 'version.json'), payload, 'utf-8');
+        },
+      },
+      // Inject subdomain-safe canonical/OG/Twitter tags and emit robots.txt/sitemap.xml when VITE_APP_URL is set.
+      {
+        name: 'emit-subdomain-seo-files',
+        transformIndexHtml() {
+          if (!publicOrigin) return [];
+          const homeUrl = `${publicOrigin}/`;
+          const ogImageUrl = `${publicOrigin}/pwa-512x512.png`;
+          return [
+            {tag: 'link', attrs: {rel: 'canonical', href: homeUrl}, injectTo: 'head'},
+            {tag: 'meta', attrs: {property: 'og:url', content: homeUrl}, injectTo: 'head'},
+            {tag: 'meta', attrs: {property: 'og:image', content: ogImageUrl}, injectTo: 'head'},
+            {tag: 'meta', attrs: {name: 'twitter:image', content: ogImageUrl}, injectTo: 'head'},
+          ];
+        },
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          if (!fs.existsSync(distDir)) return;
+          const robotsLines = ['User-agent: *', 'Allow: /'];
+          if (publicOrigin) {
+            const sitemapUrl = `${publicOrigin}/sitemap.xml`;
+            robotsLines.push(`Sitemap: ${sitemapUrl}`);
+            const sitemapXml = [
+              '<?xml version="1.0" encoding="UTF-8"?>',
+              '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+              '  <url>',
+              `    <loc>${publicOrigin}/</loc>`,
+              '    <changefreq>daily</changefreq>',
+              '    <priority>1.0</priority>',
+              '  </url>',
+              '</urlset>',
+              '',
+            ].join('\n');
+            fs.writeFileSync(path.resolve(distDir, 'sitemap.xml'), sitemapXml, 'utf-8');
+          }
+          fs.writeFileSync(
+            path.resolve(distDir, 'robots.txt'),
+            `${robotsLines.join('\n')}\n`,
+            'utf-8'
+          );
         },
       },
       // Copies src/assets into dist/ so root-relative URLs like

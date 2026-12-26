@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!assets/|version\\.json$|sw\\.js$|workbox-.*\\.js$|registerSW\\.js$|manifest\\.webmanifest$|apple-touch-icon\\.png$|pwa-.*\\.png$|icon\\.svg$|favicon\\.ico$).*)",
+      "source": "/((?!assets/|__/auth/|__/firebase/|version\\.json$|sw\\.js$|workbox-.*\\.js$|registerSW\\.js$|manifest\\.webmanifest$|apple-touch-icon\\.png$|pwa-.*\\.png$|icon\\.svg$|default-avatar\\.svg$|favicon\\.ico$|robots\\.txt$|sitemap\\.xml$).*)",
       "destination": "/index.html"
     }
   ],
@@ -46,6 +46,33 @@
         {
           "key": "Pragma",
           "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/robots.txt",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/sitemap.xml",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/default-avatar.svg",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
         }
       ]
     },
