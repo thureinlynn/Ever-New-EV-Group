@@ -52,6 +52,7 @@ interface ProfileViewProps {
     displayName: string
   ) => Promise<{ ok: boolean; error?: string }>;
   onGoogleSignIn: () => Promise<{ ok: boolean; error?: string }>;
+  onSendPasswordReset?: (email: string) => Promise<{ ok: boolean; error?: string }>;
   onUpdateDisplayName: (nextName: string) => Promise<{ ok: boolean; error?: string }>;
   onChangePassword: (
     currentPassword: string,
@@ -153,6 +154,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onEmailSignIn,
   onEmailRegister,
   onGoogleSignIn,
+  onSendPasswordReset,
   onUpdateDisplayName,
   onChangePassword,
   onSignOut,
@@ -171,6 +173,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [resetMsg, setResetMsg] = useState('');
+  const [resettingPw, setResettingPw] = useState(false);
   const [showDomainCopy, setShowDomainCopy] = useState(false);
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -238,6 +242,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setResetMsg('');
     if (!email.trim() || !password) {
       setErrorMsg(
         lang === 'my'
@@ -295,6 +300,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!onSendPasswordReset) return;
+    setErrorMsg('');
+    setResetMsg('');
+    if (!email.trim()) {
+      setErrorMsg(
+        lang === 'my'
+          ? 'စကားဝှက်ပြန်လည်သတ်မှတ်ရန် အီးမေးလ်ကို အရင်ဖြည့်စွက်ပါ။'
+          : 'Enter your email address above first to receive a password reset link.'
+      );
+      return;
+    }
+    setResettingPw(true);
+    try {
+      const res = await onSendPasswordReset(email.trim());
+      if (!res.ok) {
+        setErrorMsg(formatAuthError(res.error ?? 'Could not send reset email.', lang));
+      } else {
+        setResetMsg(
+          lang === 'my'
+            ? `${email.trim()} ထံ စကားဝှက်ပြန်လည်သတ်မှတ်ရန် လင့်ခ်ပေးပို့ပြီးပါပြီ (Spam/Junk ဖိုင်တွဲကိုလည်း စစ်ဆေးပါ)။`
+            : `If an account exists for ${email.trim()}, a password reset email has been sent. Please check your inbox and spam folder.`
+        );
+      }
+    } finally {
+      setResettingPw(false);
     }
   };
 
@@ -1041,12 +1075,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="profile-password"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
-              >
-                {t.admin.passwordLabel}
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor="profile-password"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  {t.admin.passwordLabel}
+                </label>
+                {authMode === 'signin' && isFirebaseConfigured && onSendPasswordReset && (
+                  <button
+                    type="button"
+                    disabled={resettingPw || loading}
+                    onClick={() => void handleForgotPassword()}
+                    className="text-[11px] font-bold text-[#1E2538] dark:text-[#FFCE00] hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    {resettingPw
+                      ? lang === 'my'
+                        ? 'ပေးပို့နေသည်...'
+                        : 'Sending...'
+                      : lang === 'my'
+                        ? 'စကားဝှက် မေ့နေပါသလား?'
+                        : 'Forgot password?'}
+                  </button>
+                )}
+              </div>
               <input
                 id="profile-password"
                 type="password"
@@ -1057,6 +1109,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 className={`${INPUT_CLASS} min-h-[44px]`}
               />
             </div>
+
+            {resetMsg && (
+              <div
+                role="status"
+                className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 flex items-start gap-2"
+              >
+                <Check className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{resetMsg}</span>
+              </div>
+            )}
 
             {errorMsg && (
               <div
@@ -1107,16 +1169,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </button>
           </form>
 
-          <div className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-3 text-[11px] text-slate-600 dark:text-slate-400 space-y-1.5 leading-relaxed">
-            <p>
-              <strong className="text-[#1E2538] dark:text-slate-200">
-                {lang === 'my' ? 'လုံခြုံရေး မှတ်ချက်:' : 'Dev / Production Note:'}
-              </strong>{' '}
-              {lang === 'my'
-                ? 'Demo စကားဝှက်များကို လုပ်ငန်းသုံးမတိုင်မီ Firebase Auth တွင် ခိုင်မာသော စကားဝှက်ဖြင့် အစားထိုးပါ။'
-                : 'Always replace demo or weak passwords with strong passwords in Firebase Auth before production launch.'}
-            </p>
-            {!isFirebaseConfigured && (
+          {isFirebaseConfigured ? (
+            <div className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-3 text-[11px] text-slate-600 dark:text-slate-400 flex items-start gap-2 leading-relaxed">
+              <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+              <span>
+                {lang === 'my'
+                  ? 'Firebase Authentication ဖြင့် လုံခြုံစွာ ကာကွယ်ထားပါသည်။ Admin နှင့် Staff ဝန်ထမ်းများသည် သတ်မှတ်ထားသော Email + Password ဖြင့် ဝင်ရောက်နိုင်ပါသည်။'
+                  : 'Protected by Firebase Authentication. Staff and admins sign in securely with their verified email and password.'}
+              </span>
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-3 text-[11px] text-slate-600 dark:text-slate-400 space-y-1.5 leading-relaxed">
+              <p>
+                <strong className="text-[#1E2538] dark:text-slate-200">
+                  {lang === 'my' ? 'Offline Demo မှတ်ချက်:' : 'Offline Demo Mode:'}
+                </strong>{' '}
+                {lang === 'my'
+                  ? 'Firebase Auth မချိတ်ဆက်ရသေးမီ စမ်းသပ်အသုံးပြုရန်အတွက်သာ ဖြစ်ပါသည်။'
+                  : 'Previewing locally without Firebase Auth. Configure VITE_FIREBASE_* keys before production launch.'}
+              </p>
               <button
                 type="button"
                 onClick={fillDemoOwner}
@@ -1126,8 +1197,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   ? `Demo Admin ဖြင့် စမ်းသပ်ရန် (${DEMO_ADMIN_EMAIL})`
                   : `Fill Demo Owner (${DEMO_ADMIN_EMAIL} / ${DEMO_ADMIN_PASS})`}
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
 

@@ -46,6 +46,7 @@ import {
   mapStaffProvisionError,
   validateStaffAccountInput,
 } from './utils/staffValidation';
+import { resolveIsAdminUser, sanitizeInitialSession } from './utils/authSafety';
 import { resolveRouteConfig } from './data/routesConfig';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -110,11 +111,12 @@ export default function App() {
 
   const [db, setDb] = useState<AppDatabase>(() => appRepository.loadDatabase());
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(() =>
-    appRepository.loadUserSession()
+    sanitizeInitialSession(appRepository.loadUserSession(), cloudRepository.isEnabled())
   );
   const [admins, setAdmins] = useState<AdminAccount[]>(() =>
     appRepository.loadAdmins()
   );
+  const [cloudAdminsSynced, setCloudAdminsSynced] = useState(false);
   const [expenses, setExpenses] = useState<ExpenseEntry[]>(() =>
     appRepository.loadExpenses()
   );
@@ -172,12 +174,17 @@ export default function App() {
 
   const t = TRANSLATIONS[lang];
 
-  const isAdminUser = useMemo(() => {
-    if (!currentUser) return false;
-    const emailLower = currentUser.email.trim().toLowerCase();
-    if (emailLower === PRIMARY_OWNER_EMAIL) return true;
-    return admins.some((a) => a.active && a.email.toLowerCase() === emailLower);
-  }, [currentUser, admins]);
+  const isAdminUser = useMemo(
+    () =>
+      resolveIsAdminUser({
+        currentUser,
+        admins,
+        isCloudEnabled: cloudRepository.isEnabled(),
+        cloudAdminsSynced,
+        primaryOwnerEmail: PRIMARY_OWNER_EMAIL,
+      }),
+    [currentUser, admins, cloudAdminsSynced]
+  );
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -257,16 +264,19 @@ export default function App() {
     };
   }, [catalogSyncNonce]);
 
-  // Firebase Auth session listener
+  // Firebase Auth session listener (strictly authoritative in Cloud mode)
   useEffect(() => {
     if (!cloudRepository.isEnabled()) return;
+    appRepository.stripLocalPasswords();
 
     let cancelled = false;
 
     const unsubAuth = cloudRepository.subscribeAuth((fbUser) => {
       if (!fbUser) {
-        // Keep local demo session only if user explicitly signed in via offline demo fallback
-        setCurrentUser((prev) => (prev?.provider === 'demo' ? prev : null));
+        appRepository.clearUserSession();
+        setCloudAdminsSynced(false);
+        setCurrentUser(null);
+        setAdminOpen(false);
         return;
       }
 
@@ -322,6 +332,7 @@ export default function App() {
 
       const unsubAdmins = cloudRepository.subscribeAdmins(
         (cloudAdmins) => {
+          setCloudAdminsSynced(true);
           if (cloudAdmins.length > 0) setAdmins(cloudAdmins);
         },
         (err) => setCloudSyncError(err.message)
@@ -505,8 +516,50 @@ export default function App() {
       void cloudRepository.signOutUser().catch(() => {});
     }
     appRepository.clearUserSession();
+    setCloudAdminsSynced(false);
     setCurrentUser(null);
     setAdminOpen(false);
+  };
+
+  const handleSendPasswordReset = async (
+    targetEmail: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const clean = targetEmail.trim().toLowerCase();
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      return {
+        ok: false,
+        error:
+          lang === 'my'
+            ? 'မှန်ကန်သော အီးမေးလ် ထည့်သွင်းပါ။'
+            : 'Please enter a valid email address.',
+      };
+    }
+    if (!cloudRepository.isEnabled()) {
+      return {
+        ok: false,
+        error:
+          lang === 'my'
+            ? 'စကားဝှက်ပြန်လည်သတ်မှတ်ရန် Firebase Auth ချိတ်ဆက်ထားရန် လိုအပ်ပါသည်။'
+            : 'Password reset emails require Firebase Authentication.',
+      };
+    }
+    try {
+      await cloudRepository.sendPasswordReset(clean);
+      return { ok: true };
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      // Avoid leaking whether an email exists on standard auth/user-not-found
+      if (code === 'auth/user-not-found') {
+        return { ok: true };
+      }
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not send reset email.',
+      };
+    }
   };
 
   const handleRequireAuth = (contextLabel?: string) => {
@@ -1241,12 +1294,14 @@ export default function App() {
     const emailLower = validated.email;
     const normalizedAdmin: AdminAccount = {
       ...admin,
+      role: emailLower === PRIMARY_OWNER_EMAIL ? 'owner' : admin.role,
       email: emailLower,
       displayName: validated.displayName,
     };
 
     let provisionedUid = `staff-${Date.now()}`;
-    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+    const isCloudActive = cloudRepository.isEnabled() && currentUser?.provider !== 'demo';
+    if (isCloudActive) {
       try {
         const provisioned = await cloudRepository.provisionStaffAccount(
           emailLower,
@@ -1261,23 +1316,23 @@ export default function App() {
           error: mapStaffProvisionError(err, lang),
         };
       }
+    } else {
+      // Save local directory credential ONLY in offline/demo mode (never write passwords to localStorage in cloud mode)
+      const now = new Date().toISOString();
+      appRepository.saveLocalUser(
+        {
+          uid: provisionedUid,
+          email: emailLower,
+          displayName: validated.displayName,
+          photoUrl: DEFAULT_USER_AVATAR_URL,
+          role: normalizedAdmin.role,
+          provider: 'demo',
+          createdAt: now,
+          updatedAt: now,
+        },
+        validated.password
+      );
     }
-
-    // Save local directory credential so offline/demo sign-in with email + password works too
-    const now = new Date().toISOString();
-    appRepository.saveLocalUser(
-      {
-        uid: provisionedUid,
-        email: emailLower,
-        displayName: validated.displayName,
-        photoUrl: DEFAULT_USER_AVATAR_URL,
-        role: normalizedAdmin.role,
-        provider: cloudRepository.isEnabled() && currentUser?.provider !== 'demo' ? 'password' : 'demo',
-        createdAt: now,
-        updatedAt: now,
-      },
-      validated.password
-    );
 
     setAdmins((prev) => {
       const rest = prev.filter((a) => a.email.toLowerCase() !== emailLower);
@@ -1639,6 +1694,7 @@ export default function App() {
                   onEmailSignIn={handleEmailSignIn}
                   onEmailRegister={handleEmailRegister}
                   onGoogleSignIn={handleGoogleSignIn}
+                  onSendPasswordReset={handleSendPasswordReset}
                   onUpdateDisplayName={handleUpdateDisplayName}
                   onChangePassword={handleChangePassword}
                   onSignOut={handleSignOut}

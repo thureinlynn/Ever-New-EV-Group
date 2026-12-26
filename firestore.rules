@@ -160,7 +160,9 @@ service cloud.firestore {
       allow update: if isValidId(uid)
         && isSignedIn()
         && request.auth.uid == uid
-        && (request.resource.data.role == resource.data.role || isAdmin());
+        && (request.resource.data.role == resource.data.role
+          || request.resource.data.role == 'user'
+          || isAdmin());
       allow delete: if isValidId(uid) && isPrimaryOwner();
     }
 

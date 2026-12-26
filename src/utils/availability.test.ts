@@ -84,8 +84,13 @@ const charterBooking: Booking = {
 };
 
 test('seat layout passenger counts match 5-seater and 7-seater specs', () => {
-  assert.equal(getSeatLayout('5-seater').length, 4);
-  assert.equal(getSeatLayout('7-seater').length, 6);
+  const five = getSeatLayout('5-seater');
+  const seven = getSeatLayout('7-seater');
+  assert.equal(five.length, 4);
+  assert.equal(seven.length, 7);
+  assert.equal(seven.filter((s) => s.row === 0).length, 1);
+  assert.equal(seven.filter((s) => s.row === 1).length, 3);
+  assert.equal(seven.filter((s) => s.row === 2).length, 3);
 });
 
 test('position-based pricing calculates live seat totals accurately', () => {

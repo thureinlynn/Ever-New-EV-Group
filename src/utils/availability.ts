@@ -66,7 +66,7 @@ export function getSeatLayout(layout: SeatLayoutType): SeatDefinition[] {
     ];
   }
 
-  // 7-seater layout (1 front co-pilot + 2 captain middle + 3 rear bench)
+  // 7-seater layout (1 front co-pilot + 3 middle bench + 3 rear bench = 7 passenger seats)
   return [
     {
       id: 'F1',
@@ -83,17 +83,26 @@ export function getSeatLayout(layout: SeatLayoutType): SeatDefinition[] {
       row: 1,
       col: 0,
       tier: 'window',
-      labelEn: 'Mid Left Captain',
-      labelMy: 'အလယ်ဘယ် VIP',
+      labelEn: 'Mid Left Window',
+      labelMy: 'အလယ်ဘယ် ပြတင်း',
     },
     {
       id: 'M2',
       code: 'B2',
       row: 1,
+      col: 1,
+      tier: 'middle',
+      labelEn: 'Mid Center',
+      labelMy: 'အလယ်ခုံ (ဒုတိယတန်း)',
+    },
+    {
+      id: 'M3',
+      code: 'B3',
+      row: 1,
       col: 2,
       tier: 'window',
-      labelEn: 'Mid Right Captain',
-      labelMy: 'အလယ်ညာ VIP',
+      labelEn: 'Mid Right Window',
+      labelMy: 'အလယ်ညာ ပြတင်း',
     },
     {
       id: 'R1',

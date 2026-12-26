@@ -71,7 +71,20 @@ export function createEvIllustration(options: {
   return encodeSvg(svg);
 }
 
-export const REAL_BZ3X_PHOTO = '/assets/aistudio/1000300799_b81038d4.jpg';
+const LEGACY_BZ3X_PHOTO = '/assets/aistudio/1000300799_b81038d4.jpg';
+export const REAL_BZ3X_PHOTO = '/assets/aistudio/1000300799-removebg-preview_bbd2bb3b.png';
+
+/**
+ * Maps legacy white-background default car URLs stored in Firestore/localStorage
+ * to the transparent-background Ever New EV PNG while leaving custom photos untouched.
+ */
+export function resolveDefaultCarPhoto(src?: string | null): string {
+  const trimmed = src?.trim() ?? '';
+  if (!trimmed || trimmed === LEGACY_BZ3X_PHOTO) {
+    return REAL_BZ3X_PHOTO;
+  }
+  return trimmed;
+}
 
 export const EV_VISUALS = {
   bz3x: REAL_BZ3X_PHOTO,

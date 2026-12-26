@@ -20,6 +20,7 @@ import {
   getAuth,
   onAuthStateChanged,
   reauthenticateWithCredential,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -920,6 +921,12 @@ export const cloudRepository = {
     const cred = EmailAuthProvider.credential(user.email, currentPassword);
     await reauthenticateWithCredential(user, cred);
     await updatePassword(user, newPassword);
+  },
+
+  async sendPasswordReset(email: string): Promise<void> {
+    if (!firebaseAuth) throw new Error('Firebase Auth is not configured.');
+    const clean = normalizeEmail(email);
+    await sendPasswordResetEmail(firebaseAuth, clean);
   },
 
   subscribeAuth(callback: (user: User | null) => void): () => void {

@@ -177,6 +177,24 @@ export const appRepository = {
     window.localStorage.setItem(USERS_KEY, JSON.stringify(list));
   },
 
+  stripLocalPasswords(): void {
+    if (!isBrowser()) return;
+    const list = this.loadLocalUsers();
+    if (list.length === 0) return;
+    let changed = false;
+    const cleaned = list.map((u) => {
+      if ('password' in u && u.password !== undefined) {
+        changed = true;
+        const { password: _pw, ...rest } = u;
+        return rest;
+      }
+      return u;
+    });
+    if (changed) {
+      window.localStorage.setItem(USERS_KEY, JSON.stringify(cleaned));
+    }
+  },
+
   // --- Admin accounts directory (local fallback) ---
 
   loadAdmins(): AdminAccount[] {

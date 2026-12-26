@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CarFront } from 'lucide-react';
-import { EV_VISUALS } from '../utils/vehicleVisuals';
+import { EV_VISUALS, REAL_BZ3X_PHOTO, resolveDefaultCarPhoto } from '../utils/vehicleVisuals';
 
 interface VehicleCardImageProps {
   src: string;
@@ -19,13 +19,16 @@ export const VehicleCardImage: React.FC<VehicleCardImageProps> = ({
   fallbackSrc,
   priority = false,
 }) => {
+  const resolvedPrimary = resolveDefaultCarPhoto(src);
+  const resolvedFallback = resolveDefaultCarPhoto(fallbackSrc || EV_VISUALS.bz3x);
+
   const [stage, setStage] = useState<'primary' | 'fallback' | 'icon'>(
-    src ? 'primary' : fallbackSrc ? 'fallback' : 'icon'
+    resolvedPrimary ? 'primary' : resolvedFallback ? 'fallback' : 'icon'
   );
 
   useEffect(() => {
-    setStage(src ? 'primary' : fallbackSrc ? 'fallback' : 'icon');
-  }, [src, fallbackSrc]);
+    setStage(resolvedPrimary ? 'primary' : resolvedFallback ? 'fallback' : 'icon');
+  }, [resolvedPrimary, resolvedFallback]);
 
   if (stage === 'icon') {
     return (
@@ -40,10 +43,15 @@ export const VehicleCardImage: React.FC<VehicleCardImageProps> = ({
     );
   }
 
-  const activeSrc = stage === 'primary' ? src : fallbackSrc || EV_VISUALS.bz3x;
+  const activeSrc = stage === 'primary' ? resolvedPrimary : resolvedFallback;
+  const isTransparentDefault = activeSrc === REAL_BZ3X_PHOTO;
 
   return (
-    <div className={`bg-white dark:bg-slate-900 flex items-center justify-center overflow-hidden ${className}`}>
+    <div
+      className={`flex items-center justify-center overflow-hidden ${
+        isTransparentDefault ? 'bg-transparent' : 'bg-white dark:bg-slate-900'
+      } ${className}`}
+    >
       <img
         src={activeSrc}
         alt={alt}
@@ -52,7 +60,7 @@ export const VehicleCardImage: React.FC<VehicleCardImageProps> = ({
         fetchPriority={priority ? 'high' : 'auto'}
         referrerPolicy="no-referrer"
         onError={() => {
-          if (stage === 'primary' && (fallbackSrc || EV_VISUALS.bz3x)) {
+          if (stage === 'primary' && resolvedFallback && resolvedFallback !== resolvedPrimary) {
             setStage('fallback');
           } else {
             setStage('icon');
@@ -61,7 +69,9 @@ export const VehicleCardImage: React.FC<VehicleCardImageProps> = ({
         className={
           fit === 'cover'
             ? 'h-full w-full object-cover'
-            : 'h-full w-full object-contain p-2'
+            : isTransparentDefault
+              ? 'h-full w-full object-contain scale-[1.16] p-0.5'
+              : 'h-full w-full object-contain p-2'
         }
       />
     </div>

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ImagePlus, Loader2, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
-import type { Language, SeatLayoutType, Vehicle } from '../types';
+import type { Booking, Language, SeatLayoutType, Trip, Vehicle } from '../types';
 import type { TranslationStrings } from '../i18n/translations';
-import { formatMmk } from '../utils/availability';
+import { formatMmk, formatTimeDisplay, toLocalDateString } from '../utils/availability';
+import { buildFleetDailyAllocation } from '../utils/dispatchOverview';
 import {
   compressImageToDataUrl,
   estimateDataUrlBytes,
@@ -20,6 +21,8 @@ export interface AdminMutationResult {
 
 interface AdminFleetPanelProps {
   vehicles: Vehicle[];
+  trips?: Trip[];
+  bookings?: Booking[];
   lang: Language;
   t: TranslationStrings;
   onAddVehicle: (vehicle: Vehicle) => Promise<AdminMutationResult>;
@@ -49,12 +52,19 @@ const INPUT_CLASS =
 
 export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
   vehicles,
+  trips = [],
+  bookings = [],
   lang,
   t,
   onAddVehicle,
   onUpdateVehicle,
   onRequestDeleteVehicle,
 }) => {
+  const todayAllocationMap = useMemo(() => {
+    const today = toLocalDateString(new Date());
+    const list = buildFleetDailyAllocation(vehicles, trips, bookings, today);
+    return new Map(list.map((item) => [item.vehicle.id, item]));
+  }, [vehicles, trips, bookings]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Omit<Vehicle, 'id'>>(emptyDraft);
@@ -229,6 +239,35 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
                   {vehicle.driverName || '—'} · {vehicle.driverPhone || '—'}
                 </p>
+                {(() => {
+                  const alloc = todayAllocationMap.get(vehicle.id);
+                  if (!alloc) return null;
+                  const summary =
+                    alloc.slots.length === 0
+                      ? lang === 'my'
+                        ? 'ယနေ့ ကားအား (Seat Trip / Charter နှစ်မျိုးလုံးရ)'
+                        : 'Today: Free (Seat Trip or Charter)'
+                      : alloc.slots
+                          .map((s) =>
+                            s.kind === 'seat-trip'
+                              ? `${lang === 'my' ? 'ခုံခွဲ' : 'Seat'} ${formatTimeDisplay(s.time)} (${s.bookedSeats}/${s.totalSeats})`
+                              : `${lang === 'my' ? 'စင်းလုံး' : 'Charter'} ${formatTimeDisplay(s.time)}`
+                          )
+                          .join(' · ');
+                  return (
+                    <p
+                      className={`mt-2 inline-flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-bold truncate ${
+                        alloc.mode === 'free'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                          : alloc.mode === 'charter'
+                            ? 'bg-[#1E2538] text-[#FFCE00]'
+                            : 'bg-[#FFF6CC] dark:bg-yellow-950/40 text-[#1E2538] dark:text-[#FFCE00]'
+                      }`}
+                    >
+                      <span className="truncate">{summary}</span>
+                    </p>
+                  );
+                })()}
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">

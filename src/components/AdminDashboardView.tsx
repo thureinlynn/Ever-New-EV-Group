@@ -973,12 +973,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             setFocusTripId(tripId);
             setSubTab('seatSales');
           }}
+          onInspectBooking={onInspectBooking}
         />
       )}
 
       {subTab === 'fleet' && (
         <AdminFleetPanel
           vehicles={db.vehicles}
+          trips={db.trips}
+          bookings={db.bookings}
           lang={lang}
           t={t}
           onAddVehicle={onAddVehicle}

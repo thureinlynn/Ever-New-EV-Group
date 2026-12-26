@@ -363,7 +363,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
                 decoding="async"
                 fetchPriority="high"
                 referrerPolicy="no-referrer"
-                className="hidden sm:block h-20 w-36 object-contain shrink-0 transition-transform duration-300 hover:scale-105"
+                className="hidden sm:block h-24 w-40 object-contain scale-[1.15] shrink-0 drop-shadow-[0_10px_14px_rgba(15,23,42,0.16)] transition-transform duration-300 hover:scale-[1.2]"
               />
             </div>
 
