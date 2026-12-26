@@ -427,11 +427,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setErrorMsg('');
   };
 
-  const paidBookingsCount = useMemo(
-    () => myBookings.filter((b) => b.paymentStatus === 'paid').length,
-    [myBookings]
-  );
-
   const appearanceCard = (
     <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.09)] p-4 sm:p-5 space-y-3.5">
       {/* Theme + Guide row */}
@@ -630,10 +625,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
     return (
       <div className="max-w-3xl mx-auto space-y-5 animate-view-in">
-        {/* Taxi UI Kit Golden Hero Profile Header + 3 Quick Stats */}
-        <section className="rounded-3xl bg-[#FFCE00] text-[#1E2538] dark:bg-gradient-to-br dark:from-[#1E2538] dark:to-[#111827] dark:text-white border border-[#E5B800]/40 dark:border-slate-800 shadow-[0_14px_34px_-12px_rgba(30,37,56,0.2)] overflow-hidden">
-          <div className="p-5 sm:p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+        {/* Taxi UI Kit Golden Hero Profile Header */}
+        <section className="relative rounded-3xl bg-[#FFCE00] text-[#1E2538] dark:bg-gradient-to-br dark:from-[#1E2538] dark:to-[#111827] dark:text-white border border-[#E5B800]/40 dark:border-slate-800 shadow-[0_14px_34px_-12px_rgba(30,37,56,0.2)] overflow-hidden">
+          <div className="p-5 sm:p-6 space-y-4">
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="absolute top-4 right-4 sm:top-5 sm:right-5 min-h-[30px] inline-flex items-center gap-1 rounded-lg bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-600/80 px-2.5 py-1 text-[11px] font-bold text-white interactive-press cursor-pointer whitespace-nowrap shadow-xs z-10"
+            >
+              <LogOut className="h-3.5 w-3.5 text-[#FFCE00]" />
+              {t.admin.logoutBtn}
+            </button>
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3.5 sm:gap-4">
               <div className="relative h-16 w-16 sm:h-[72px] sm:w-[72px] aspect-square p-0 rounded-full overflow-hidden bg-[#1E2538] dark:bg-slate-800 ring-[3px] ring-white/90 dark:ring-[#FFCE00] shadow-md flex items-center justify-center shrink-0">
                 {avatarFailed ? (
                   <span className="font-display text-lg font-extrabold text-[#FFCE00]">
@@ -650,7 +654,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 )}
               </div>
 
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-0 sm:pr-24">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="font-display text-xl font-extrabold truncate">
                     {currentUser.displayName}
@@ -680,43 +684,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     : currentUser.provider === 'demo'
                       ? 'Local Demo Session'
                       : 'Email Account'}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={onSignOut}
-                className="self-start sm:self-center min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-600/80 px-3.5 py-2 text-xs font-bold text-white interactive-press cursor-pointer whitespace-nowrap shadow-xs"
-              >
-                <LogOut className="h-4 w-4 text-[#FFCE00]" />
-                {t.admin.logoutBtn}
-              </button>
-            </div>
-
-            {/* 3 Quick Stats Row (UI Kit Martha Banks style) */}
-            <div className="grid grid-cols-3 gap-2.5 pt-4 border-t border-[#1E2538]/15 dark:border-white/10">
-              <div className="rounded-2xl bg-white/45 dark:bg-white/5 px-3 py-2.5 text-center">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#1E2538]/70 dark:text-slate-400">
-                  {lang === 'my' ? 'စုစုပေါင်း' : 'Total Trips'}
-                </p>
-                <p className="font-mono text-lg font-extrabold tabular-nums mt-0.5">
-                  {myBookings.length}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-white/45 dark:bg-white/5 px-3 py-2.5 text-center">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#1E2538]/70 dark:text-slate-400">
-                  {lang === 'my' ? 'လက်ရှိခရီး' : 'Active'}
-                </p>
-                <p className="font-mono text-lg font-extrabold tabular-nums mt-0.5">
-                  {activeBookingsList.length}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-white/45 dark:bg-white/5 px-3 py-2.5 text-center">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#1E2538]/70 dark:text-slate-400">
-                  {lang === 'my' ? 'Paid ပြေစာ' : 'Paid'}
-                </p>
-                <p className="font-mono text-lg font-extrabold tabular-nums mt-0.5">
-                  {paidBookingsCount}
                 </p>
               </div>
             </div>
