@@ -20,6 +20,7 @@ import {
   KeyRound,
   Loader2,
   LogOut,
+  PhoneCall,
   Plus,
   ReceiptText,
   RefreshCw,
@@ -41,6 +42,7 @@ import type {
   ExpenseEntry,
   Language,
   PaymentMethod,
+  RouteId,
   Trip,
   UserProfile,
   Vehicle,
@@ -56,6 +58,7 @@ import {
 } from '../utils/availability';
 import { AdminErpPanel } from './AdminErpPanel';
 import { AdminFleetPanel, type AdminMutationResult } from './AdminFleetPanel';
+import { AdminOnBehalfBookingModal } from './AdminOnBehalfBookingModal';
 import { AdminSeatSalesPanel } from './AdminSeatSalesPanel';
 import { AdminTripsPanel } from './AdminTripsPanel';
 import { CarSeatIcon } from './CarSeatIcon';
@@ -124,6 +127,19 @@ interface AdminDashboardViewProps {
     paymentNote: string;
     markAsPaid: boolean;
   }) => Promise<AdminMutationResult>;
+  onAdminCreateCharter: (payload: {
+    vehicle: Vehicle;
+    route: RouteId;
+    date: string;
+    time: string;
+    passengerName: string;
+    passengerPhone: string;
+    pickupPoint: string;
+    dropoffPoint: string;
+    paymentMethod: PaymentMethod;
+    paymentNote: string;
+    markAsPaid: boolean;
+  }) => Promise<AdminMutationResult>;
   onDeleteTrip: (tripId: string) => Promise<AdminMutationResult>;
   onAddExpense: (entry: ExpenseEntry) => void;
   onDeleteExpense: (id: string) => void;
@@ -155,6 +171,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onPublishTrip,
   onUpdateTrip,
   onAdminSellSeats,
+  onAdminCreateCharter,
   onDeleteTrip,
   onAddExpense,
   onDeleteExpense,
@@ -166,6 +183,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<AdminSubTab>('bookings');
   const [focusTripId, setFocusTripId] = useState<string | null>(null);
+  const [onBehalfOpen, setOnBehalfOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | BookingType>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | BookingStatus>('all');
@@ -463,14 +481,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onLogout}
-            className="self-start sm:self-center min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap interactive-press"
-          >
-            <LogOut className="h-4 w-4 text-[#FFCE00]" />
-            {t.admin.logoutBtn}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+            <button
+              type="button"
+              data-testid="admin-onbehalf-btn"
+              onClick={() => setOnBehalfOpen(true)}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] px-4 py-2 text-xs font-extrabold text-[#1E2538] shadow-xs cursor-pointer whitespace-nowrap interactive-press"
+            >
+              <PhoneCall className="h-4 w-4" />
+              {lang === 'my' ? 'ဖောက်သည်ကိုယ်စား ဘိုကင်' : 'Book for Customer'}
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap interactive-press"
+            >
+              <LogOut className="h-4 w-4 text-[#FFCE00]" />
+              {t.admin.logoutBtn}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -698,6 +727,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                data-testid="admin-bookings-onbehalf-btn"
+                onClick={() => setOnBehalfOpen(true)}
+                className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] px-3.5 text-xs font-extrabold text-[#1E2538] shadow-xs cursor-pointer whitespace-nowrap shrink-0 interactive-press"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">
+                  {lang === 'my' ? 'ဖုန်း/ကောင်တာ ဘိုကင်' : 'New Call Booking'}
+                </span>
+                <span className="sm:hidden">{lang === 'my' ? 'ဘိုကင်' : 'Book'}</span>
+              </button>
             </div>
           </div>
 
@@ -1350,6 +1391,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         cancelLabel={t.common.cancel}
         onCancel={() => setVehicleToDelete(null)}
         onConfirm={() => void handleConfirmDeleteVehicle()}
+      />
+      <AdminOnBehalfBookingModal
+        open={onBehalfOpen}
+        trips={db.trips}
+        vehicles={db.vehicles}
+        bookings={db.bookings}
+        lang={lang}
+        t={t}
+        onClose={() => setOnBehalfOpen(false)}
+        onAdminSellSeats={onAdminSellSeats}
+        onAdminCreateCharter={onAdminCreateCharter}
       />
     </div>
   );

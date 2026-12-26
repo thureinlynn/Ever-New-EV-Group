@@ -28,6 +28,8 @@ import {
   getSeatLayout,
 } from '../utils/availability';
 import { getDefaultRoutePoints } from '../data/routesConfig';
+import { DEFAULT_PAYMENT_METHOD } from '../constants/payments';
+import { PaymentMethodSelector } from './PaymentMethodSelector';
 import { SeatMap } from './SeatMap';
 
 interface SeatBookingSheetProps {
@@ -54,8 +56,6 @@ interface SeatBookingSheetProps {
 
 type MobileStep = 'seats' | 'details';
 
-const PAYMENT_METHODS: PaymentMethod[] = ['KBZPay', 'WavePay', 'AYA Pay', 'Cash'];
-
 export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
   trip,
   vehicle,
@@ -74,7 +74,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
   const [passengerPhone, setPassengerPhone] = useState('');
   const [pickupPoint, setPickupPoint] = useState('');
   const [dropoffPoint, setDropoffPoint] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('KBZPay');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(DEFAULT_PAYMENT_METHOD);
   const [paymentNote, setPaymentNote] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -320,27 +320,12 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
         </div>
       </div>
 
-      <div>
-        <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-          {t.bookSeat.paymentMethod}
-        </span>
-        <div className="grid grid-cols-4 gap-1.5">
-          {PAYMENT_METHODS.map((pm) => (
-            <button
-              key={pm}
-              type="button"
-              onClick={() => setPaymentMethod(pm)}
-              className={`min-h-[38px] rounded-xl border text-[11px] sm:text-xs font-bold interactive-press cursor-pointer whitespace-nowrap px-1 ${
-                paymentMethod === pm
-                  ? 'bg-[#1E2538] dark:bg-[#FFCE00] text-white dark:text-[#1E2538] border-[#1E2538] dark:border-[#FFCE00]'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-              }`}
-            >
-              {pm}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PaymentMethodSelector
+        value={paymentMethod}
+        onChange={setPaymentMethod}
+        label={t.bookSeat.paymentMethod}
+        lang={lang}
+      />
 
       <div>
         <label

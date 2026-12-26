@@ -35,6 +35,10 @@ import {
 } from './services/cloudRepository';
 import { resolveProfileAvatarUrl } from './constants/brand';
 import {
+  DEFAULT_PAYMENT_METHOD,
+  isPaymentMethodEnabled,
+} from './constants/payments';
+import {
   calculateSeatsTotal,
   canBookSeats,
   checkVehicleCharterAvailability,
@@ -729,7 +733,9 @@ export default function App() {
       passengerPhone: cleanPhone,
       pickupPoint: payload.pickupPoint.trim(),
       dropoffPoint: payload.dropoffPoint.trim(),
-      paymentMethod: payload.paymentMethod,
+      paymentMethod: isPaymentMethodEnabled(payload.paymentMethod)
+        ? payload.paymentMethod
+        : DEFAULT_PAYMENT_METHOD,
       paymentNote: payload.paymentNote.trim() || undefined,
       paymentStatus: 'unpaid',
       totalFareMmk: totalFare,
@@ -830,7 +836,9 @@ export default function App() {
       passengerPhone: cleanPhone,
       pickupPoint: payload.pickupPoint.trim(),
       dropoffPoint: payload.dropoffPoint.trim(),
-      paymentMethod: payload.paymentMethod,
+      paymentMethod: isPaymentMethodEnabled(payload.paymentMethod)
+        ? payload.paymentMethod
+        : DEFAULT_PAYMENT_METHOD,
       paymentNote: payload.paymentNote.trim() || undefined,
       paymentStatus: 'unpaid',
       totalFareMmk: payload.vehicle.charterPriceMmk,
@@ -1195,7 +1203,9 @@ export default function App() {
       passengerPhone: cleanPhone,
       pickupPoint: payload.pickupPoint.trim(),
       dropoffPoint: payload.dropoffPoint.trim(),
-      paymentMethod: payload.paymentMethod,
+      paymentMethod: isPaymentMethodEnabled(payload.paymentMethod)
+        ? payload.paymentMethod
+        : DEFAULT_PAYMENT_METHOD,
       paymentNote: payload.paymentNote.trim() || undefined,
       paymentStatus: payload.markAsPaid ? 'paid' : 'unpaid',
       paidAt: payload.markAsPaid ? nowIso : undefined,
@@ -1229,6 +1239,114 @@ export default function App() {
               ),
             }
           : tr
+      ),
+    }));
+
+    return { ok: true };
+  };
+
+  const handleAdminCreateCharter = async (payload: {
+    vehicle: Vehicle;
+    route: RouteId;
+    date: string;
+    time: string;
+    passengerName: string;
+    passengerPhone: string;
+    pickupPoint: string;
+    dropoffPoint: string;
+    paymentMethod: PaymentMethod;
+    paymentNote: string;
+    markAsPaid: boolean;
+  }): Promise<AdminMutationResult> => {
+    const cleanPhone = payload.passengerPhone.trim();
+    if (cleanPhone.length < 6) {
+      return {
+        ok: false,
+        error:
+          lang === 'my'
+            ? 'ဖုန်းနံပါတ် အနည်းဆုံး ၆ လုံး ထည့်သွင်းပါ။'
+            : 'Please enter a valid phone number (at least 6 digits).',
+      };
+    }
+
+    const normalizedTime = normalizeTimeHHmm(payload.time);
+    const availability = checkVehicleCharterAvailability(
+      payload.vehicle.id,
+      payload.date,
+      normalizedTime,
+      db.trips,
+      db.bookings
+    );
+    if (!availability.available) {
+      return {
+        ok: false,
+        error: `Conflict detected: ${availability.conflict?.label ?? 'Unavailable'}`,
+      };
+    }
+
+    const resolvedRoute = resolveRouteConfig(payload.route);
+    const nowIso = new Date().toISOString();
+    const adminEmail = currentUser?.email ?? PRIMARY_OWNER_EMAIL;
+
+    const booking: Booking = {
+      id: `bk-${Date.now()}`,
+      referenceCode: generateReferenceCode('EVC'),
+      type: 'charter',
+      route: resolvedRoute.id,
+      originCityId: resolvedRoute.originCityId,
+      destinationCityId: resolvedRoute.destinationCityId,
+      date: payload.date,
+      time: normalizedTime,
+      vehicleId: payload.vehicle.id,
+      seatIds: [],
+      passengerName: payload.passengerName.trim(),
+      passengerPhone: cleanPhone,
+      pickupPoint: payload.pickupPoint.trim(),
+      dropoffPoint: payload.dropoffPoint.trim(),
+      paymentMethod: isPaymentMethodEnabled(payload.paymentMethod)
+        ? payload.paymentMethod
+        : DEFAULT_PAYMENT_METHOD,
+      paymentNote: payload.paymentNote.trim() || undefined,
+      paymentStatus: payload.markAsPaid ? 'paid' : 'unpaid',
+      paidAt: payload.markAsPaid ? nowIso : undefined,
+      paidConfirmedBy: payload.markAsPaid ? adminEmail : undefined,
+      totalFareMmk: payload.vehicle.charterPriceMmk,
+      status: 'Confirmed',
+      userId: 'counter-walkin',
+      createdAt: nowIso,
+    };
+
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        await cloudRepository.createCharterBookingTx(booking, payload.vehicle.id);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Could not save charter booking to Firestore.');
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
+    setDb((prev) => ({
+      ...prev,
+      bookings: [booking, ...prev.bookings],
+      vehicles: prev.vehicles.map((v) =>
+        v.id === payload.vehicle.id
+          ? {
+              ...v,
+              activeSlots: [
+                ...(v.activeSlots ?? []),
+                {
+                  bookingId: booking.id,
+                  type: 'charter',
+                  date: booking.date,
+                  time: booking.time,
+                  route: booking.route,
+                  label: `Charter ${booking.time}`,
+                },
+              ],
+            }
+          : v
       ),
     }));
 
@@ -1613,6 +1731,7 @@ export default function App() {
                 onPublishTrip={handlePublishTrip}
                 onUpdateTrip={handleUpdateTrip}
                 onAdminSellSeats={handleAdminSellSeats}
+                onAdminCreateCharter={handleAdminCreateCharter}
                 onDeleteTrip={handleDeleteTrip}
                 onAddExpense={handleAddExpense}
                 onDeleteExpense={handleDeleteExpense}

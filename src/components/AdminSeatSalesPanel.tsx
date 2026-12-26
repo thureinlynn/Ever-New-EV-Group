@@ -33,7 +33,9 @@ import {
   toggleSeatLockIds,
 } from '../utils/availability';
 import { getDefaultRoutePoints } from '../data/routesConfig';
+import { DEFAULT_PAYMENT_METHOD } from '../constants/payments';
 import { CarSeatIcon } from './CarSeatIcon';
+import { PaymentMethodSelector } from './PaymentMethodSelector';
 import { SeatMap } from './SeatMap';
 import type { AdminMutationResult } from './AdminFleetPanel';
 
@@ -60,8 +62,6 @@ interface AdminSeatSalesPanelProps {
   onUpdateBookingStatus: (booking: Booking, status: BookingStatus) => Promise<AdminMutationResult>;
   onInspectBooking?: (booking: Booking) => void;
 }
-
-const PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'KBZPay', 'WavePay', 'AYA Pay'];
 
 const INPUT_CLASS =
   'w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 text-sm focus:bg-white dark:focus:bg-slate-900 focus:border-[#FFCE00] focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/40';
@@ -98,7 +98,7 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
   const [passengerPhone, setPassengerPhone] = useState('');
   const [pickupPoint, setPickupPoint] = useState('');
   const [dropoffPoint, setDropoffPoint] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(DEFAULT_PAYMENT_METHOD);
   const [paymentNote, setPaymentNote] = useState('');
   const [markAsPaid, setMarkAsPaid] = useState(true);
 
@@ -717,27 +717,12 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
                 </div>
               </div>
 
-              <div>
-                <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  {t.bookSeat.paymentMethod}
-                </span>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {PAYMENT_METHODS.map((pm) => (
-                    <button
-                      key={pm}
-                      type="button"
-                      onClick={() => setPaymentMethod(pm)}
-                      className={`min-h-[38px] rounded-xl border text-xs font-bold cursor-pointer interactive-press ${
-                        paymentMethod === pm
-                          ? 'bg-[#1E2538] dark:bg-[#FFCE00] text-[#FFCE00] dark:text-[#1E2538] border-[#1E2538] dark:border-[#FFCE00]'
-                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      {pm}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <PaymentMethodSelector
+                value={paymentMethod}
+                onChange={setPaymentMethod}
+                label={t.bookSeat.paymentMethod}
+                lang={lang}
+              />
 
               <label className="flex items-center gap-2.5 rounded-2xl bg-[#FFF9E0] dark:bg-yellow-950/30 border border-[#FFCE00]/60 px-3.5 py-2.5 cursor-pointer">
                 <input

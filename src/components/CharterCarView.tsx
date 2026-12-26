@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -51,7 +51,9 @@ import {
   VEHICLE_TURNAROUND_MINUTES,
 } from '../utils/availability';
 import { REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
+import { DEFAULT_PAYMENT_METHOD } from '../constants/payments';
 import { CorridorMapHero } from './CorridorMapHero';
+import { PaymentMethodSelector } from './PaymentMethodSelector';
 import { VehicleCardImage } from './VehicleCardImage';
 
 interface CharterCarViewProps {
@@ -82,8 +84,6 @@ interface CharterCarViewProps {
   }) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
 }
 
-const PAYMENT_METHODS: PaymentMethod[] = ['KBZPay', 'WavePay', 'AYA Pay', 'Cash'];
-
 export const CharterCarView: React.FC<CharterCarViewProps> = ({
   route,
   date,
@@ -105,12 +105,37 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
   const [passengerPhone, setPassengerPhone] = useState('');
   const [pickupPoint, setPickupPoint] = useState('');
   const [dropoffPoint, setDropoffPoint] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('KBZPay');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(DEFAULT_PAYMENT_METHOD);
   const [paymentNote, setPaymentNote] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [pickerTarget, setPickerTarget] = useState<'from' | 'to' | null>(null);
   const [routeError, setRouteError] = useState('');
+  const heroRef = useRef<HTMLDivElement>(null);
+  const [scrollParallax, setScrollParallax] = useState(0);
+
+  useEffect(() => {
+    let rafId = 0;
+    const updateParallax = () => {
+      rafId = 0;
+      const el = heroRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const scrolledPastTop = Math.max(0, 76 - rect.top);
+      const next = Math.min(1, scrolledPastTop / 180);
+      setScrollParallax((prev) => (Math.abs(prev - next) > 0.015 ? next : prev));
+    };
+    const onScroll = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(updateParallax);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   const activeCities = useMemo(() => getActiveCities(), []);
   const routeConfig = useMemo(() => resolveRouteConfig(route), [route]);
@@ -249,9 +274,12 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 animate-view-in">
-      {/* Taxi UI Kit Map-Backed Charter Card + Overlapping Floating Sheet */}
-      <section className="rounded-3xl overflow-hidden shadow-[0_12px_32px_-12px_rgba(15,23,42,0.1)] border border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-900 transition-colors">
+    <div ref={heroRef} className="relative animate-view-in">
+      {/* Layer 1: Sticky Map Backdrop (stays pinned under the header as lower elements scroll over it) */}
+      <div
+        data-testid="charter-sticky-route-map"
+        className="sticky top-[74px] sm:top-[82px] z-0 rounded-t-3xl overflow-hidden shadow-[0_12px_32px_-12px_rgba(15,23,42,0.1)] border-x border-t border-slate-200/70 dark:border-slate-800 bg-[#EAEFF7] dark:bg-[#0F172A] transition-colors"
+      >
         <CorridorMapHero
           route={routeConfig.id}
           originCityId={routeConfig.originCityId}
@@ -259,10 +287,23 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
           lang={lang}
           durationLabel={dynamicDurationLabel}
           distanceLabel={dynamicDistanceLabel}
-          className="h-40 sm:h-48"
+          parallaxProgress={Math.min(1, scrollParallax * 0.85)}
+          className="h-44 sm:h-52"
+        />
+      </div>
+
+      {/* Layer 2: Slide-Over Content (Charter Controls + Fleet Grid scroll cleanly over the sticky map) */}
+      <div className="relative z-10 -mt-6 space-y-6">
+        {/* Opaque canvas curtain starting below the sheet's rounded top corners so the sticky map never peeks through gaps */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-x-[1px] top-6 bottom-0 -z-10 bg-[#F5F6FA] dark:bg-[#0B101B] transition-colors"
         />
 
-        <div className="-mt-6 relative z-10 rounded-t-3xl bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.08)]">
+        <div
+          data-testid="charter-slide-sheet"
+          className="relative rounded-3xl bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 shadow-[0_-10px_28px_-10px_rgba(15,23,42,0.16),0_12px_32px_-12px_rgba(15,23,42,0.1)] border border-slate-200/70 dark:border-slate-800/90 transition-colors"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF6CC] dark:bg-[#FFCE00]/15 text-[#1E2538] dark:text-[#FFCE00] px-3 py-0.5 text-[11px] font-extrabold tracking-wide">
@@ -443,9 +484,8 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
             <span>{t.charter.conflictNotice}</span>
           </div>
         </div>
-      </section>
 
-      {/* Merged EV Fleet & Charter Availability Grid */}
+        {/* Merged EV Fleet & Charter Availability Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {availabilityRows.map(({ vehicle, availability, busySlotsToday }, idx) => {
           const isAvail = availability.available;
@@ -653,6 +693,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
           );
         })}
       </div>
+      </div>
 
       {/* Charter Booking Drawer / Modal (portaled to body so transforms never clip it on mobile) */}
       {selectedVehicle &&
@@ -757,27 +798,12 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                   />
                 </div>
 
-                <div>
-                  <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    {t.bookSeat.paymentMethod}
-                  </span>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {PAYMENT_METHODS.map((pm) => (
-                      <button
-                        key={pm}
-                        type="button"
-                        onClick={() => setPaymentMethod(pm)}
-                        className={`min-h-[38px] rounded-xl border text-xs font-bold interactive-press cursor-pointer ${
-                          paymentMethod === pm
-                            ? 'bg-[#1E2538] dark:bg-[#FFCE00] text-white dark:text-[#1E2538] border-[#1E2538] dark:border-[#FFCE00]'
-                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-slate-300'
-                        }`}
-                      >
-                        {pm}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <PaymentMethodSelector
+                  value={paymentMethod}
+                  onChange={setPaymentMethod}
+                  label={t.bookSeat.paymentMethod}
+                  lang={lang}
+                />
 
                 <div>
                   <label

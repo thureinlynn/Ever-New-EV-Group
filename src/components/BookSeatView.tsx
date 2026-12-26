@@ -105,8 +105,8 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
       : true
   );
 
-  // Pull-up bottom sheet & anchored map parallax state
-  const heroSectionRef = useRef<HTMLElement>(null);
+  // Pull-up bottom sheet & sticky map parallax state
+  const heroSectionRef = useRef<HTMLDivElement>(null);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [isDraggingSheet, setIsDraggingSheet] = useState(false);
   const [liveDragPullPx, setLiveDragPullPx] = useState<number | null>(null);
@@ -285,37 +285,45 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 animate-view-in">
-      {/* Layered Anchored Map Backdrop + Pull-Up From/To Booking Sheet */}
-      <section
-        ref={heroSectionRef}
-        className="relative rounded-3xl overflow-clip shadow-[0_12px_32px_-12px_rgba(15,23,42,0.1)] border border-slate-200/70 dark:border-slate-800 bg-[#EAEFF7] dark:bg-[#0F172A] transition-colors"
+    <div ref={heroSectionRef} className="relative animate-view-in">
+      {/* Layer 1: Sticky Map Backdrop (stays pinned under the header as lower elements scroll over it) */}
+      <div
+        data-testid="sticky-route-map"
+        className="sticky top-[74px] sm:top-[82px] z-0 rounded-t-3xl overflow-hidden shadow-[0_12px_32px_-12px_rgba(15,23,42,0.1)] border-x border-t border-slate-200/70 dark:border-slate-800 bg-[#EAEFF7] dark:bg-[#0F172A] transition-colors"
       >
-        {/* Layer 1: Anchored Map Backdrop (stays pinned underneath as sheet slides up) */}
-        <div className="sticky top-[66px] sm:top-[76px] z-0">
-          <CorridorMapHero
-            route={routeConfig.id}
-            originCityId={routeConfig.originCityId}
-            destinationCityId={routeConfig.destinationCityId}
-            lang={lang}
-            durationLabel={dynamicDurationLabel}
-            distanceLabel={dynamicDistanceLabel}
-            parallaxProgress={combinedParallax}
-            className="h-44 sm:h-52"
-          />
-        </div>
+        <CorridorMapHero
+          route={routeConfig.id}
+          originCityId={routeConfig.originCityId}
+          destinationCityId={routeConfig.destinationCityId}
+          lang={lang}
+          durationLabel={dynamicDurationLabel}
+          distanceLabel={dynamicDistanceLabel}
+          parallaxProgress={combinedParallax}
+          className="h-48 sm:h-56"
+        />
+      </div>
 
-        {/* Layer 2: Draggable / Pull-Up White Booking Sheet */}
+      {/* Layer 2: Slide-Over Content (From/To Booking Sheet + Departures List scroll cleanly over the sticky map) */}
+      <div
+        style={{
+          marginTop: `${-26 - activePullPx}px`,
+          transition: isDraggingSheet
+            ? 'none'
+            : 'margin-top 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+        className="relative z-10 space-y-6"
+      >
+        {/* Opaque canvas curtain starting below the sheet's rounded top corners so the sticky map never peeks through gaps */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-x-[1px] top-6 bottom-0 -z-10 bg-[#F5F6FA] dark:bg-[#0B101B] transition-colors"
+        />
+
+        {/* Draggable / Pull-Up White Booking Sheet */}
         <div
           data-testid="booking-pullup-sheet"
           data-expanded={sheetExpanded ? 'true' : 'false'}
-          style={{
-            marginTop: `${-26 - activePullPx}px`,
-            transition: isDraggingSheet
-              ? 'none'
-              : 'margin-top 280ms cubic-bezier(0.22, 1, 0.36, 1)',
-          }}
-          className="relative z-10 rounded-t-3xl bg-white dark:bg-slate-900 shadow-[0_-10px_28px_-10px_rgba(15,23,42,0.16)] border-t border-white/70 dark:border-slate-800/90"
+          className="relative rounded-3xl bg-white dark:bg-slate-900 shadow-[0_-10px_28px_-10px_rgba(15,23,42,0.16),0_12px_32px_-12px_rgba(15,23,42,0.1)] border border-slate-200/70 dark:border-slate-800/90"
         >
           {/* Dedicated Grab Handle Zone (touch-none only here so inner lists/page scroll natively) */}
           <div
@@ -635,9 +643,8 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
             </div>
           </div>
         </div>
-      </section>
 
-      {/* Main Split Workspace: Departures List + Desktop Inline Cabin Studio */}
+        {/* Main Split Workspace: Departures List + Desktop Inline Cabin Studio */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 space-y-3.5">
           <div className="flex items-center justify-between px-1">
@@ -821,6 +828,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
             </div>
           )}
         </div>
+      </div>
       </div>
 
       {/* Mobile Bottom Sheet Drawer */}
