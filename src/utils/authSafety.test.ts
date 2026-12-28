@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  mapFirebaseAuthError,
   resolveIsAdminUser,
   sanitizeInitialSession,
   shouldAttachCloudListeners,
@@ -133,5 +134,12 @@ test('shouldAttachCloudListeners waits until Firebase Auth uid matches currentUs
     }),
     true
   );
+});
+
+test('mapFirebaseAuthError translates auth/internal-error, DB_TIMEOUT, and authorized domain failures clearly', () => {
+  assert.match(mapFirebaseAuthError({ code: 'auth/internal-error' }, 'en'), /Firebase Auth encountered a temporary error/);
+  assert.match(mapFirebaseAuthError({ code: 'auth/unauthorized-domain' }, 'en'), /Authorized domains/);
+  assert.match(mapFirebaseAuthError(new Error('DB_TIMEOUT while syncing'), 'en'), /timed out/);
+  assert.match(mapFirebaseAuthError({ code: 'auth/invalid-credential' }, 'my'), /မမှန်ကန်ပါ/);
 });
 

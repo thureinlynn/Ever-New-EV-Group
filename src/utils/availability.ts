@@ -631,6 +631,25 @@ export function computeDailyAnalytics(
   };
 }
 
+export function countPendingBookings(bookings: readonly Booking[]): number {
+  let count = 0;
+  for (const b of bookings) {
+    if (b.status === 'Pending') count += 1;
+  }
+  return count;
+}
+
+export function generateUniqueEntityId(prefix = 'bk'): string {
+  const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '') || 'id';
+  const uuid =
+    typeof globalThis !== 'undefined' &&
+    globalThis.crypto &&
+    typeof globalThis.crypto.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  return `${safePrefix}-${Date.now().toString(36)}-${uuid}`;
+}
+
 export function generateReferenceCode(prefix: 'EVS' | 'EVC'): string {
   const rand = Math.floor(1000 + Math.random() * 9000);
   return `${prefix}-${rand}`;

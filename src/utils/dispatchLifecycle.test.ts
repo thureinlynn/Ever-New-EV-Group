@@ -7,6 +7,7 @@ import {
   canTransitionDispatchStatus,
   interpolateCoordinates,
   isBookingAssignedToDriver,
+  mapDispatchStatusToNotificationKind,
   resolveAssignedDriverSnapshot,
   shouldPublishLocationUpdate,
 } from './dispatchLifecycle';
@@ -40,6 +41,9 @@ test('dispatch transition machine enforces Pending guard and ordered transitions
   const blockedPending = canTransitionDispatchStatus(pendingBooking, 'en_route_pickup');
   assert.equal(blockedPending.ok, false);
 
+  const cancelledBooking: Booking = { ...baseBooking, status: 'Cancelled', dispatchStatus: 'assigned' };
+  assert.equal(canTransitionDispatchStatus(cancelledBooking, 'en_route_pickup').ok, false);
+
   // Out-of-order jump from assigned -> picked_up or completed must fail
   assert.equal(canTransitionDispatchStatus(baseBooking, 'picked_up').ok, false);
   assert.equal(canTransitionDispatchStatus(baseBooking, 'completed').ok, false);
@@ -71,8 +75,14 @@ test('dispatch transition machine enforces Pending guard and ordered transitions
   assert.equal(step3.booking.status, 'Completed');
   assert.equal(step3.booking.completedAt, '2026-12-27T12:30:00.000Z');
 
-  // Completed cannot regress
+  // Completed cannot regress or repeat
   assert.equal(canTransitionDispatchStatus(step3.booking, 'en_route_pickup').ok, false);
+  assert.equal(canTransitionDispatchStatus(step3.booking, 'completed').ok, false);
+
+  // Notification kind mapping matches every active dispatch transition
+  assert.equal(mapDispatchStatusToNotificationKind('en_route_pickup'), 'driver_en_route');
+  assert.equal(mapDispatchStatusToNotificationKind('picked_up'), 'driver_picked_up');
+  assert.equal(mapDispatchStatusToNotificationKind('completed'), 'trip_completed');
 });
 
 test('vehicle-driver assignment snapshot & driver booking visibility scoping', () => {

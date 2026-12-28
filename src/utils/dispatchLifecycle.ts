@@ -90,8 +90,11 @@ export function canTransitionDispatchStatus(
   booking: Booking,
   nextDispatchStatus: DispatchStatus
 ): { ok: true } | { ok: false; reason: string } {
-  if (booking.status === 'Cancelled') {
-    return { ok: false, reason: 'Cancelled booking cannot change dispatch status.' };
+  if (booking.status === 'Cancelled' || booking.status === 'Completed') {
+    return {
+      ok: false,
+      reason: `${booking.status} booking cannot change dispatch status.`,
+    };
   }
   if (booking.status === 'Pending' && nextDispatchStatus !== 'assigned') {
     return {
@@ -111,6 +114,15 @@ export function canTransitionDispatchStatus(
     };
   }
   return { ok: true };
+}
+
+export function mapDispatchStatusToNotificationKind(
+  dispatchStatus: DispatchStatus
+): 'driver_en_route' | 'driver_picked_up' | 'trip_completed' | null {
+  if (dispatchStatus === 'en_route_pickup') return 'driver_en_route';
+  if (dispatchStatus === 'picked_up') return 'driver_picked_up';
+  if (dispatchStatus === 'completed') return 'trip_completed';
+  return null;
 }
 
 export function deriveBookingStatusFromDispatch(

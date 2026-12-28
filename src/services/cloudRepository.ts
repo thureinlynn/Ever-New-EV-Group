@@ -282,7 +282,7 @@ function bookingToCloud(b: Booking): Record<string, unknown> {
     completedAt: clampStr(b.completedAt, 64),
     userId: b.userId,
     userEmail: clampStr(b.userEmail, 160),
-    createdAt: b.createdAt,
+    createdAt: clampStr(b.createdAt, 64) || new Date().toISOString(),
   });
 }
 
@@ -380,7 +380,10 @@ function notificationFromCloud(id: string, d: Record<string, unknown>): AppNotif
     rawKind === 'booking_confirmed' ||
     rawKind === 'booking_cancelled' ||
     rawKind === 'payment_confirmed' ||
-    rawKind === 'driver_assigned'
+    rawKind === 'driver_assigned' ||
+    rawKind === 'driver_en_route' ||
+    rawKind === 'driver_picked_up' ||
+    rawKind === 'trip_completed'
       ? rawKind
       : 'booking_confirmed';
 
@@ -659,7 +662,8 @@ export const cloudRepository = {
   subscribeDriverNotifications(
     uid: string,
     email: string,
-    onUpdate: (notifications: AppNotification[]) => void
+    onUpdate: (notifications: AppNotification[]) => void,
+    onError?: (err: Error) => void
   ): () => void {
     if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
     const emailLower = normalizeEmail(email);
@@ -670,6 +674,19 @@ export const cloudRepository = {
           .filter((n) => n.audience === 'driver')
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       );
+    };
+
+    const handleSnapErr = (err: unknown) => {
+      if (isPermissionDenied(err)) {
+        onError?.(
+          new Error(
+            'Publish firestore.rules in Firebase Console to enable real-time driver notifications.'
+          )
+        );
+        return;
+      }
+      handleFirestoreError(err, OperationType.LIST, COLLECTIONS.notifications);
+      onError?.(err instanceof Error ? err : new Error(String(err)));
     };
 
     const unsubUid = onSnapshot(
@@ -684,7 +701,7 @@ export const cloudRepository = {
         }
         emit();
       },
-      () => {}
+      handleSnapErr
     );
 
     const unsubEmail = onSnapshot(
@@ -699,7 +716,7 @@ export const cloudRepository = {
         }
         emit();
       },
-      () => {}
+      handleSnapErr
     );
 
     return () => {
@@ -730,7 +747,11 @@ export const cloudRepository = {
       },
       (err) => {
         if (isPermissionDenied(err)) {
-          console.info('[Ever New EV] Publish firestore.rules to sync user notifications.');
+          onError?.(
+            new Error(
+              'Publish firestore.rules in Firebase Console to enable real-time user notifications.'
+            )
+          );
           return;
         }
         handleFirestoreError(err, OperationType.LIST, COLLECTIONS.notifications);
@@ -748,7 +769,7 @@ export const cloudRepository = {
       query(
         collection(firestoreDb, COLLECTIONS.notifications),
         where('audience', '==', 'admin'),
-        limit(200)
+        limit(250)
       ),
       (snap) => {
         onUpdate(
@@ -759,7 +780,11 @@ export const cloudRepository = {
       },
       (err) => {
         if (isPermissionDenied(err)) {
-          console.info('[Ever New EV] Publish firestore.rules to sync admin notifications.');
+          onError?.(
+            new Error(
+              'Publish firestore.rules in Firebase Console to enable real-time admin notifications.'
+            )
+          );
           return;
         }
         handleFirestoreError(err, OperationType.LIST, COLLECTIONS.notifications);
@@ -782,7 +807,6 @@ export const cloudRepository = {
       return { ok: true };
     } catch (error) {
       if (isPermissionDenied(error)) {
-        console.info('[Ever New EV] Notification write skipped until firestore.rules updated.');
         return {
           ok: false,
           permissionDenied: true,
@@ -795,6 +819,29 @@ export const cloudRepository = {
         error: error instanceof Error ? error.message : String(error),
       };
     }
+  },
+
+  async saveNotifications(
+    notifications: AppNotification[]
+  ): Promise<{ saved: number; failed: number; permissionDenied: boolean; firstError?: string }> {
+    if (notifications.length === 0) {
+      return { saved: 0, failed: 0, permissionDenied: false };
+    }
+    const results = await Promise.all(notifications.map((n) => this.saveNotification(n)));
+    let saved = 0;
+    let failed = 0;
+    let permissionDenied = false;
+    let firstError: string | undefined;
+    for (const r of results) {
+      if (r.ok) {
+        saved += 1;
+      } else {
+        failed += 1;
+        if (r.permissionDenied) permissionDenied = true;
+        if (!firstError && r.error) firstError = r.error;
+      }
+    }
+    return { saved, failed, permissionDenied, firstError };
   },
 
   async markNotificationRead(notifId: string, read = true): Promise<void> {
@@ -966,6 +1013,12 @@ export const cloudRepository = {
     });
 
     try {
+      if (!Array.isArray(booking.seatIds) || booking.seatIds.length === 0) {
+        throw new Error('Please select at least one seat.');
+      }
+      if (!Number.isFinite(booking.totalFareMmk) || booking.totalFareMmk < 1000) {
+        throw new Error('Invalid booking fare amount.');
+      }
       await runTransaction(db, async (tx) => {
         const tripSnap = await tx.get(tripRef);
         if (!tripSnap.exists()) {
@@ -974,6 +1027,9 @@ export const cloudRepository = {
           );
         }
         const data = tripSnap.data();
+        if (data.status === 'cancelled') {
+          throw new Error('This scheduled trip was cancelled and can no longer be booked.');
+        }
         const locked = Array.isArray(data.lockedSeatIds)
           ? (data.lockedSeatIds as string[])
           : [];
@@ -1028,6 +1084,9 @@ export const cloudRepository = {
     });
 
     try {
+      if (!Number.isFinite(booking.totalFareMmk) || booking.totalFareMmk < 1000) {
+        throw new Error('Invalid charter fare amount.');
+      }
       await runTransaction(db, async (tx) => {
         const carSnap = await tx.get(carRef);
         if (!carSnap.exists()) {
@@ -1036,6 +1095,9 @@ export const cloudRepository = {
           );
         }
         const data = carSnap.data();
+        if (data.active === false) {
+          throw new Error('This vehicle is currently inactive for charter bookings.');
+        }
         const activeSlots = Array.isArray(data.activeSlots)
           ? (data.activeSlots as CarConflictSlot[])
           : [];
@@ -1076,7 +1138,8 @@ export const cloudRepository = {
   },
 
   /**
-   * Atomic status update: cancelling a booking releases seats or charter slot.
+   * Atomic status update: reads current booking inside the transaction to prevent stale state,
+   * validates terminal states, and releases seats or charter slot on cancellation/completion.
    */
   async updateBookingStatusTx(booking: Booking, nextStatus: BookingStatus): Promise<void> {
     if (!firestoreDb) return;
@@ -1085,26 +1148,47 @@ export const cloudRepository = {
 
     try {
       await runTransaction(db, async (tx) => {
-        const isCancelling = nextStatus === 'Cancelled' && booking.status !== 'Cancelled';
+        const bookingSnap = await tx.get(bookingRef);
+        if (!bookingSnap.exists()) {
+          throw new Error('Booking record was not found in Firestore.');
+        }
+        const snapData = bookingSnap.data();
+        const currentStatus = (snapData.status as BookingStatus) ?? 'Pending';
+        const bType = snapData.type === 'charter' ? 'charter' : 'seat';
+        const tripId = typeof snapData.tripId === 'string' ? snapData.tripId : undefined;
+        const vehicleId = String(snapData.carId ?? snapData.vehicleId ?? booking.vehicleId);
+        const seatIds = Array.isArray(snapData.seats)
+          ? (snapData.seats as string[])
+          : booking.seatIds;
+
+        if (currentStatus === 'Cancelled' && nextStatus !== 'Cancelled') {
+          throw new Error('Cancelled bookings cannot be reopened.');
+        }
+        if (currentStatus === 'Completed' && nextStatus !== 'Completed') {
+          throw new Error('Completed trips cannot be reverted.');
+        }
+
+        const isCancelling = nextStatus === 'Cancelled' && currentStatus !== 'Cancelled';
         const isReleasingCharter =
-          booking.type === 'charter' &&
+          bType === 'charter' &&
           (nextStatus === 'Cancelled' || nextStatus === 'Completed') &&
-          booking.status !== 'Cancelled' &&
-          booking.status !== 'Completed';
-        if (isCancelling && booking.type === 'seat' && booking.tripId) {
-          const tripRef = doc(db, COLLECTIONS.trips, booking.tripId);
+          currentStatus !== 'Cancelled' &&
+          currentStatus !== 'Completed';
+
+        if (isCancelling && bType === 'seat' && tripId) {
+          const tripRef = doc(db, COLLECTIONS.trips, tripId);
           const tripSnap = await tx.get(tripRef);
           if (tripSnap.exists()) {
             const booked = Array.isArray(tripSnap.data().bookedSeatIds)
               ? (tripSnap.data().bookedSeatIds as string[])
               : [];
-            const releaseSet = new Set(booking.seatIds);
+            const releaseSet = new Set(seatIds);
             tx.update(tripRef, {
               bookedSeatIds: booked.filter((s) => !releaseSet.has(s)),
             });
           }
-        } else if (isReleasingCharter) {
-          const carRef = doc(db, COLLECTIONS.cars, booking.vehicleId);
+        } else if (isReleasingCharter && vehicleId) {
+          const carRef = doc(db, COLLECTIONS.cars, vehicleId);
           const carSnap = await tx.get(carRef);
           if (carSnap.exists()) {
             const slots = Array.isArray(carSnap.data().activeSlots)
@@ -1115,7 +1199,18 @@ export const cloudRepository = {
             });
           }
         }
-        tx.update(bookingRef, { status: nextStatus });
+
+        const statusPatch: Record<string, unknown> = { status: nextStatus };
+        if (currentStatus === 'Pending' && nextStatus === 'Confirmed' && !snapData.approvedAt) {
+          statusPatch.approvedAt = new Date().toISOString();
+        }
+        if (nextStatus === 'Completed') {
+          statusPatch.dispatchStatus = 'completed';
+          if (!snapData.completedAt) {
+            statusPatch.completedAt = new Date().toISOString();
+          }
+        }
+        tx.update(bookingRef, statusPatch);
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `${COLLECTIONS.bookings}/${booking.id}`);
@@ -1124,28 +1219,47 @@ export const cloudRepository = {
   },
 
   /**
-   * Confirms customer payment on Firestore so the booking becomes an official Paid Receipt
-   * visible in Ride History across devices.
+   * Transactional payment confirmation so Pending orders confirm atomically and
+   * Cancelled orders cannot be marked Paid from stale client state.
    */
   async confirmBookingPayment(
     booking: Booking,
     adminEmail: string
   ): Promise<{ paidAt: string; nextStatus: BookingStatus }> {
     const paidAt = new Date().toISOString();
-    const nextStatus: BookingStatus =
+    const fallbackStatus: BookingStatus =
       booking.status === 'Pending' ? 'Confirmed' : booking.status;
 
     if (!firestoreDb) {
-      return { paidAt, nextStatus };
+      return { paidAt, nextStatus: fallbackStatus };
     }
+    const db = firestoreDb;
+    const bookingRef = doc(db, COLLECTIONS.bookings, booking.id);
     try {
-      await updateDoc(doc(firestoreDb, COLLECTIONS.bookings, booking.id), {
-        paymentStatus: 'paid',
-        paidAt,
-        paidConfirmedBy: adminEmail,
-        status: nextStatus,
+      let resolvedNextStatus = fallbackStatus;
+      await runTransaction(db, async (tx) => {
+        const bookingSnap = await tx.get(bookingRef);
+        if (!bookingSnap.exists()) {
+          throw new Error('Booking record was not found in Firestore.');
+        }
+        const snapData = bookingSnap.data();
+        const currentStatus = (snapData.status as BookingStatus) ?? 'Pending';
+        if (currentStatus === 'Cancelled') {
+          throw new Error('Cannot confirm payment for a cancelled booking.');
+        }
+        resolvedNextStatus = currentStatus === 'Pending' ? 'Confirmed' : currentStatus;
+        const patch: Record<string, unknown> = {
+          paymentStatus: 'paid',
+          paidAt,
+          paidConfirmedBy: adminEmail,
+          status: resolvedNextStatus,
+        };
+        if (currentStatus === 'Pending' && !snapData.approvedAt) {
+          patch.approvedAt = paidAt;
+        }
+        tx.update(bookingRef, patch);
       });
-      return { paidAt, nextStatus };
+      return { paidAt, nextStatus: resolvedNextStatus };
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `${COLLECTIONS.bookings}/${booking.id}`);
       throw error;
@@ -1359,16 +1473,20 @@ export const cloudRepository = {
       if (adminSnap.exists() && adminSnap.data().active !== false) {
         return adminSnap.data().role === 'owner' ? 'owner' : 'admin';
       }
-    } catch {
-      // Check driver directory next
+    } catch (err) {
+      if (!isPermissionDenied(err)) {
+        throw err;
+      }
     }
     try {
       const driverSnap = await getDoc(doc(firestoreDb, COLLECTIONS.drivers, clean));
       if (driverSnap.exists() && driverSnap.data().active !== false) {
         return 'driver';
       }
-    } catch {
-      // Fallback to regular user role
+    } catch (err) {
+      if (!isPermissionDenied(err)) {
+        throw err;
+      }
     }
     return 'user';
   },
@@ -1714,15 +1832,32 @@ export const cloudRepository = {
       ...fields,
       assignedDriverEmail: fields.assignedDriverEmail?.toLowerCase(),
     });
-    const isCompletingCharter =
-      booking.type === 'charter' &&
-      fields.status === 'Completed' &&
-      booking.status !== 'Completed';
 
     try {
       await runTransaction(db, async (tx) => {
-        if (isCompletingCharter) {
-          const carRef = doc(db, COLLECTIONS.cars, booking.vehicleId);
+        const bookingSnap = await tx.get(bookingRef);
+        if (!bookingSnap.exists()) {
+          throw new Error('Booking record was not found in Firestore.');
+        }
+        const snapData = bookingSnap.data();
+        const currentStatus = (snapData.status as BookingStatus) ?? 'Pending';
+        const bType = snapData.type === 'charter' ? 'charter' : 'seat';
+        const vehicleId = String(snapData.carId ?? snapData.vehicleId ?? booking.vehicleId);
+
+        if (currentStatus === 'Cancelled') {
+          throw new Error('This booking was cancelled and cannot be dispatched.');
+        }
+        if (currentStatus === 'Completed' && fields.status && fields.status !== 'Completed') {
+          throw new Error('Completed trips cannot be modified.');
+        }
+
+        const shouldReleaseCharter =
+          bType === 'charter' &&
+          fields.status === 'Completed' &&
+          currentStatus !== 'Completed';
+
+        if (shouldReleaseCharter && vehicleId) {
+          const carRef = doc(db, COLLECTIONS.cars, vehicleId);
           const carSnap = await tx.get(carRef);
           if (carSnap.exists()) {
             const slots = Array.isArray(carSnap.data().activeSlots)

@@ -58,7 +58,15 @@ export function buildAdminBookingNotification(
 
 export function buildUserBookingNotification(
   booking: Booking,
-  kind: Exclude<NotificationKind, 'booking_created' | 'driver_assigned'>,
+  kind: Extract<
+    NotificationKind,
+    | 'booking_confirmed'
+    | 'booking_cancelled'
+    | 'payment_confirmed'
+    | 'driver_en_route'
+    | 'driver_picked_up'
+    | 'trip_completed'
+  >,
   vehicle?: Vehicle,
   actorUid?: string,
   nowIso = new Date().toISOString()
@@ -69,6 +77,7 @@ export function buildUserBookingNotification(
   const timeText = formatTimeDisplay(booking.time);
   const unitEn = booking.type === 'charter' ? 'Charter' : `Seat ${seatLabel}`;
   const unitMy = booking.type === 'charter' ? 'စင်းလုံးငှား' : `ခုံ ${seatLabel}`;
+  const driverName = booking.assignedDriverName || vehicle?.assignedDriverName || vehicle?.driverName || 'Driver';
 
   const fareMmk = Number(booking.totalFareMmk) || 0;
 
@@ -87,6 +96,21 @@ export function buildUserBookingNotification(
     titleMy = `ငွေပေးချေမှုနှင့် ဘိုကင် အတည်ပြုပြီး · ${booking.referenceCode}`;
     messageEn = `Payment of ${formatMmk(fareMmk)} received for ${routeEn} (${booking.date} · ${timeText}). Official receipt ready.`;
     messageMy = `${routeMy} (${booking.date} · ${timeText}) အတွက် ${formatMmk(fareMmk)} လက်ခံရရှိပြီး ပြေစာထုတ်ပေးပြီးပါပြီ။`;
+  } else if (kind === 'driver_en_route') {
+    titleEn = `Driver On the Way · ${booking.referenceCode}`;
+    titleMy = `ယာဉ်မောင်း သွားကြိုနေပါပြီ · ${booking.referenceCode}`;
+    messageEn = `${driverName} is heading to your pickup point (${booking.pickupPoint}) for ${routeEn}.`;
+    messageMy = `ယာဉ်မောင်း ${driverName} သည် ${booking.pickupPoint} သို့ သွားကြိုနေပါပြီ (${routeMy})။`;
+  } else if (kind === 'driver_picked_up') {
+    titleEn = `Picked Up · En Route · ${booking.referenceCode}`;
+    titleMy = `ခရီးစဉ် စတင်ထွက်ခွာပါပြီ · ${booking.referenceCode}`;
+    messageEn = `You are picked up for ${routeEn}. Have a pleasant zero-emission EV ride!`;
+    messageMy = `${routeMy} ခရီးစဉ် စတင်ထွက်ခွာနေပါပြီ။ ဘေးကင်းပျော်ရွှင်သော EV ခရီးစဉ် ဖြစ်ပါစေ။`;
+  } else if (kind === 'trip_completed') {
+    titleEn = `Trip Completed · ${booking.referenceCode}`;
+    titleMy = `ခရီးစဉ် ပြီးဆုံးပါပြီ · ${booking.referenceCode}`;
+    messageEn = `Your ${routeEn} trip is complete. Thank you for riding with Ever New EV.`;
+    messageMy = `${routeMy} ခရီးစဉ် အောင်မြင်စွာ ပြီးဆုံးပါပြီ။ Ever New EV ကို ရွေးချယ်မှုအတွက် ကျေးဇူးတင်ပါသည်။`;
   }
 
   return {
@@ -108,7 +132,7 @@ export function buildUserBookingNotification(
     messageEn,
     messageMy,
     targetUserId: booking.userId,
-    targetUserEmail: booking.userEmail,
+    targetUserEmail: booking.userEmail?.toLowerCase(),
     actorUid,
     read: false,
     createdAt: nowIso,
@@ -165,6 +189,115 @@ export function buildDriverDispatchNotification(
   };
 }
 
+export function buildDriverCancelledNotification(
+  booking: Booking,
+  params: {
+    targetDriverId?: string;
+    targetDriverEmail?: string;
+    vehicle?: Vehicle;
+    actorUid?: string;
+    nowIso?: string;
+  }
+): AppNotification {
+  const {
+    targetDriverId,
+    targetDriverEmail,
+    vehicle,
+    actorUid,
+    nowIso = new Date().toISOString(),
+  } = params;
+  const seatLabel = formatBookingSeatLabel(booking, vehicle);
+  const routeEn = getRouteLabel(booking.route, 'en');
+  const routeMy = getRouteLabel(booking.route, 'my');
+  const timeText = formatTimeDisplay(booking.time);
+  const fareMmk = Number(booking.totalFareMmk) || 0;
+
+  return {
+    id: `ntf-driver-${booking.id}-cancelled`,
+    audience: 'driver',
+    kind: 'booking_cancelled',
+    bookingId: booking.id,
+    referenceCode: booking.referenceCode,
+    bookingType: booking.type,
+    route: booking.route,
+    date: booking.date,
+    time: booking.time,
+    passengerName: booking.passengerName,
+    passengerPhone: booking.passengerPhone,
+    seatLabel,
+    totalFareMmk: fareMmk,
+    titleEn: `Dispatch Cancelled · ${booking.referenceCode}`,
+    titleMy: `ခရီးစဉ် ပယ်ဖျက်လိုက်သည် · ${booking.referenceCode}`,
+    messageEn: `${booking.passengerName} (${routeEn} · ${booking.date} ${timeText}) was cancelled by Dispatch.`,
+    messageMy: `${booking.passengerName} (${routeMy} · ${booking.date} ${timeText}) ခရီးစဉ်ကို Admin မှ ပယ်ဖျက်လိုက်ပါသည်။`,
+    targetUserId: targetDriverId ?? booking.assignedDriverId,
+    targetUserEmail: (targetDriverEmail ?? booking.assignedDriverEmail)?.toLowerCase(),
+    actorUid,
+    read: false,
+    createdAt: nowIso,
+  };
+}
+
+export function buildAdminDriverLifecycleNotification(
+  booking: Booking,
+  kind: 'driver_en_route' | 'driver_picked_up' | 'trip_completed',
+  vehicle?: Vehicle,
+  actorUid?: string,
+  nowIso = new Date().toISOString()
+): AppNotification {
+  const seatLabel = formatBookingSeatLabel(booking, vehicle);
+  const routeEn = getRouteLabel(booking.route, 'en');
+  const routeMy = getRouteLabel(booking.route, 'my');
+  const driverName = booking.assignedDriverName || vehicle?.assignedDriverName || vehicle?.driverName || 'Driver';
+  const fareMmk = Number(booking.totalFareMmk) || 0;
+
+  const titles: Record<typeof kind, { en: string; my: string; verbEn: string; verbMy: string }> = {
+    driver_en_route: {
+      en: `Driver Going to Pick Up · ${booking.referenceCode}`,
+      my: `ယာဉ်မောင်း သွားကြိုနေသည် · ${booking.referenceCode}`,
+      verbEn: 'accepted & going to pick up',
+      verbMy: 'လက်ခံပြီး ခရီးသည်သွားကြိုနေသည်',
+    },
+    driver_picked_up: {
+      en: `Passenger Picked Up · ${booking.referenceCode}`,
+      my: `ခရီးသည် ကြိုပြီး · ${booking.referenceCode}`,
+      verbEn: 'picked up passenger',
+      verbMy: 'ခရီးသည်ကို ကြိုပြီးပါပြီ',
+    },
+    trip_completed: {
+      en: `Trip Completed · ${booking.referenceCode}`,
+      my: `ခရီးစဉ် ပြီးဆုံး · ${booking.referenceCode}`,
+      verbEn: 'completed the trip',
+      verbMy: 'ခရီးစဉ်ကို အောင်မြင်စွာ ပြီးဆုံးပါပြီ',
+    },
+  };
+  const copy = titles[kind];
+
+  return {
+    id: `ntf-admin-${booking.id}-${kind}`,
+    audience: 'admin',
+    kind,
+    bookingId: booking.id,
+    referenceCode: booking.referenceCode,
+    bookingType: booking.type,
+    route: booking.route,
+    date: booking.date,
+    time: booking.time,
+    passengerName: booking.passengerName,
+    passengerPhone: booking.passengerPhone,
+    seatLabel,
+    totalFareMmk: fareMmk,
+    titleEn: copy.en,
+    titleMy: copy.my,
+    messageEn: `${driverName} ${copy.verbEn} · ${booking.passengerName} (${routeEn})`,
+    messageMy: `${driverName} · ${copy.verbMy} · ${booking.passengerName} (${routeMy})`,
+    targetUserEmail: booking.userEmail?.toLowerCase(),
+    actorUid,
+    read: false,
+    createdAt: nowIso,
+  };
+}
+
 export function isBookingOwnedByUser(booking: Booking, user: UserProfile | null): boolean {
   if (!user) return false;
   const emailLower = user.email.trim().toLowerCase();
@@ -214,7 +347,7 @@ export function mergeUserNotifications(params: {
     byId.set(n.id, { ...n, read: n.read || readSet.has(n.id) });
   }
 
-  // Cross-device resilience: surface Confirmed / Cancelled only (NEVER Pending)
+  // Cross-device resilience: surface Confirmed / Cancelled / Completed only (NEVER Pending)
   for (const b of bookings) {
     if (!isBookingOwnedByUser(b, currentUser)) continue;
     if (b.status === 'Pending') continue;
@@ -224,7 +357,7 @@ export function mergeUserNotifications(params: {
       if (!byId.has(synth.id) && !dismissedSet.has(synth.id)) {
         byId.set(synth.id, { ...synth, read: readSet.has(synth.id) });
       }
-    } else if (b.status === 'Confirmed') {
+    } else if (b.status === 'Confirmed' || b.status === 'Picked Up' || b.status === 'Completed') {
       const hasAnyConfirmed = Array.from(byId.values()).some(
         (existing) =>
           existing.bookingId === b.id &&
@@ -263,28 +396,31 @@ export function mergeDriverNotifications(params: {
   const dismissedSet = new Set(dismissedIds);
   const readSet = new Set(readIds);
   const vehicleMap = new Map(vehicles.map((v) => [v.id, v]));
-  const byBookingId = new Map<string, AppNotification>();
+  const byId = new Map<string, AppNotification>();
 
   for (const n of explicitNotifications) {
     if (!isNotificationForDriver(n, currentUser)) continue;
     if (dismissedSet.has(n.id)) continue;
-    byBookingId.set(n.bookingId, { ...n, read: n.read || readSet.has(n.id) });
+    byId.set(n.id, { ...n, read: n.read || readSet.has(n.id) });
   }
 
   for (const b of assignedBookings) {
     if (b.status === 'Pending' || b.status === 'Cancelled') continue;
     const expectedId = `ntf-driver-${b.id}`;
-    if (dismissedSet.has(expectedId) || byBookingId.has(b.id)) continue;
+    const hasAssignedAlert = Array.from(byId.values()).some(
+      (n) => n.bookingId === b.id && n.kind === 'driver_assigned'
+    );
+    if (dismissedSet.has(expectedId) || byId.has(expectedId) || hasAssignedAlert) continue;
     const synth = buildDriverDispatchNotification(b, {
       targetDriverId: currentUser.uid,
       targetDriverEmail: currentUser.email,
       vehicle: vehicleMap.get(b.vehicleId),
       nowIso: b.approvedAt ?? b.assignedAt ?? b.createdAt,
     });
-    byBookingId.set(b.id, { ...synth, read: readSet.has(synth.id) });
+    byId.set(synth.id, { ...synth, read: readSet.has(synth.id) });
   }
 
-  return Array.from(byBookingId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export function mergeAdminNotifications(params: {
@@ -298,27 +434,56 @@ export function mergeAdminNotifications(params: {
   const dismissedSet = new Set(dismissedIds);
   const readSet = new Set(readIds);
   const vehicleMap = new Map(vehicles.map((v) => [v.id, v]));
-  const byBookingId = new Map<string, AppNotification>();
+  const byId = new Map<string, AppNotification>();
 
   for (const n of explicitNotifications) {
     if (n.audience !== 'admin') continue;
     if (dismissedSet.has(n.id)) continue;
-    byBookingId.set(n.bookingId, { ...n, read: n.read || readSet.has(n.id) });
+    byId.set(n.id, { ...n, read: n.read || readSet.has(n.id) });
   }
 
-  // Synthesize alerts for customer-placed bookings even if Firestore /notifications rules aren't published yet
+  // Synthesize booking_created alerts for customer-placed bookings if explicit doc was missing
   for (const b of bookings) {
     if ((!b.userId && !b.userEmail) || b.userId === 'counter-walkin') continue;
     const expectedId = `ntf-admin-${b.id}`;
-    if (dismissedSet.has(expectedId) || byBookingId.has(b.id)) continue;
+    const hasCreatedAlert = Array.from(byId.values()).some(
+      (n) => n.bookingId === b.id && n.kind === 'booking_created'
+    );
+    if (dismissedSet.has(expectedId) || byId.has(expectedId) || hasCreatedAlert) continue;
     const synth = buildAdminBookingNotification(
       b,
       vehicleMap.get(b.vehicleId),
       b.userId || b.userEmail,
       b.createdAt
     );
-    byBookingId.set(b.id, { ...synth, read: readSet.has(synth.id) });
+    byId.set(synth.id, { ...synth, read: readSet.has(synth.id) });
   }
 
-  return Array.from(byBookingId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
+
+export function dispatchBrowserNotification(
+  notif: AppNotification,
+  lang: 'en' | 'my',
+  seenIds: Set<string>
+): boolean {
+  if (notif.read || seenIds.has(notif.id)) return false;
+  seenIds.add(notif.id);
+  const NotificationCtor =
+    typeof globalThis !== 'undefined' && 'Notification' in globalThis
+      ? (globalThis as { Notification?: typeof Notification }).Notification
+      : undefined;
+  if (!NotificationCtor || NotificationCtor.permission !== 'granted') {
+    return false;
+  }
+  try {
+    new NotificationCtor(lang === 'my' ? notif.titleMy : notif.titleEn, {
+      body: lang === 'my' ? notif.messageMy : notif.messageEn,
+      tag: notif.id,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+

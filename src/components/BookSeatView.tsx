@@ -60,6 +60,7 @@ interface BookSeatViewProps {
   bookings: Booking[];
   selectedTripId: string | null;
   currentUser: UserProfile | null;
+  isOnline?: boolean;
   lang: Language;
   t: TranslationStrings;
   onChangeRoute: (route: RouteId) => void;
@@ -89,6 +90,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
   bookings,
   selectedTripId,
   currentUser,
+  isOnline = true,
   lang,
   t,
   onChangeRoute,
@@ -898,6 +900,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
               vehicle={vehicleMap.get(activeTrip.vehicleId)}
               bookings={bookings}
               currentUser={currentUser}
+              isOnline={isOnline}
               lang={lang}
               t={t}
               onClose={() => onSelectTrip(null)}
@@ -930,6 +933,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
           vehicle={vehicleMap.get(activeTrip.vehicleId)}
           bookings={bookings}
           currentUser={currentUser}
+          isOnline={isOnline}
           lang={lang}
           t={t}
           onClose={() => onSelectTrip(null)}

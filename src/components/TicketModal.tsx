@@ -25,7 +25,7 @@ import { DriverContactButtons } from './DriverContactButtons';
 interface TicketModalProps {
   booking: Booking | null;
   vehicle?: Vehicle;
-  mode?: 'confirmed' | 'detail';
+  mode?: 'pending' | 'confirmed' | 'detail';
   lang: Language;
   t: TranslationStrings;
   onClose: () => void;
@@ -75,7 +75,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
       ? lang === 'my'
         ? 'ဘိုကင် ပယ်ဖျက်ထားသည်'
         : 'Booking Cancelled'
-      : mode === 'confirmed'
+      : mode === 'confirmed' || mode === 'pending'
         ? booking.type === 'charter'
           ? t.ticket.charterConfirmedTitle
           : t.ticket.confirmedTitle

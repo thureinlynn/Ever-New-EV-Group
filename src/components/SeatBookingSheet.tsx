@@ -29,6 +29,7 @@ import {
 } from '../utils/availability';
 import { getDefaultRoutePoints } from '../data/routesConfig';
 import { DEFAULT_PAYMENT_METHOD } from '../constants/payments';
+import { isFirebaseConfigured } from '../services/firebase';
 import { PaymentMethodSelector } from './PaymentMethodSelector';
 import { SeatMap } from './SeatMap';
 
@@ -37,6 +38,7 @@ interface SeatBookingSheetProps {
   vehicle?: Vehicle;
   bookings: Booking[];
   currentUser?: UserProfile | null;
+  isOnline?: boolean;
   lang: Language;
   t: TranslationStrings;
   inline?: boolean;
@@ -61,6 +63,7 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
   vehicle,
   bookings,
   currentUser,
+  isOnline = true,
   lang,
   t,
   inline = false,
@@ -95,6 +98,8 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
 
   if (!trip || !vehicle) return null;
 
+  const isOfflineCloudBlock =
+    !isOnline && isFirebaseConfigured && currentUser?.provider !== 'demo';
   const layoutDefs = getSeatLayout(vehicle.layout);
   const totalFare = calculateSeatsTotal(
     selectedSeatIds,
@@ -476,11 +481,26 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
           </>
         )}
 
+        {isOfflineCloudBlock && (
+          <div
+            role="alert"
+            data-testid="seat-offline-warning"
+            className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 px-3 py-2 text-xs font-semibold text-amber-900 dark:text-amber-200"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>
+              {lang === 'my'
+                ? 'အင်တာနက် ပြတ်တောက်နေပါသည် — Cloud ဘိုကင်တင်ရန် အွန်လိုင်းပြန်ချိတ်ပါ။'
+                : 'You are offline — reconnect to submit your booking to Cloud dispatch.'}
+            </span>
+          </div>
+        )}
+
         {(inline || mobileStep === 'details') && (
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-65 text-[#1E2538] text-sm font-extrabold interactive-press shadow-sm cursor-pointer"
+            disabled={submitting || isOfflineCloudBlock}
+            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-65 text-[#1E2538] text-sm font-extrabold interactive-press shadow-sm cursor-pointer disabled:cursor-not-allowed"
           >
             {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
             <span>

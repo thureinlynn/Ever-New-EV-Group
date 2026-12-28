@@ -370,7 +370,10 @@ export type NotificationKind =
   | 'booking_confirmed'
   | 'booking_cancelled'
   | 'payment_confirmed'
-  | 'driver_assigned';
+  | 'driver_assigned'
+  | 'driver_en_route'
+  | 'driver_picked_up'
+  | 'trip_completed';
 
 export interface AppNotification {
   id: string;

@@ -62,7 +62,7 @@ service cloud.firestore {
       return data.keys().hasAll([
           'referenceCode', 'type', 'route', 'date', 'departureTime',
           'carId', 'seats', 'customerName', 'phone',
-          'pickup', 'dropoff', 'paymentMethod', 'totalFareMmk', 'status'
+          'pickup', 'dropoff', 'paymentMethod', 'totalFareMmk', 'status', 'createdAt'
         ])
         && data.keys().hasOnly([
           'referenceCode', 'type', 'tripId', 'carId', 'route', 'date',
@@ -83,6 +83,7 @@ service cloud.firestore {
         && isValidTime(data.departureTime)
         && data.seats is list
         && data.seats.size() <= 8
+        && (data.seats.size() == 0 || data.seats[0] is string)
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
         && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 40
         && data.pickup is string && data.pickup.size() <= 240
@@ -106,19 +107,49 @@ service cloud.firestore {
         && (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64))
         && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128))
         && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 160))
-        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64;
     }
 
     function isValidBookingCreate(data) {
       return isValidBookingCommon(data)
         && (isAdmin()
           ? data.status in ['Pending', 'Confirmed']
-          : data.status == 'Pending');
+          : (data.status == 'Pending'
+            && data.userId == request.auth.uid
+            && (!('dispatchStatus' in data) || data.dispatchStatus == 'unassigned')))
+        && ((data.type == 'seat'
+            && 'tripId' in data
+            && data.seats.size() >= 1
+            && exists(/databases/$(database)/documents/trips/$(data.tripId)))
+          || (data.type == 'charter'
+            && exists(/databases/$(database)/documents/cars/$(data.carId))));
     }
 
     function isValidBookingUpdate(data) {
       return isValidBookingCommon(data)
         && data.status in ['Pending', 'Confirmed', 'Picked Up', 'Completed', 'Cancelled'];
+    }
+
+    function isValidDriverTransition(nextData, prevData) {
+      return prevData.status != 'Cancelled'
+        && prevData.status != 'Completed'
+        && nextData.diff(prevData).affectedKeys().hasOnly([
+          'status', 'dispatchStatus', 'acceptedAt', 'pickedUpAt', 'completedAt'
+        ])
+        && (
+          (nextData.dispatchStatus == 'en_route_pickup'
+            && prevData.status == 'Confirmed'
+            && (!('dispatchStatus' in prevData) || prevData.dispatchStatus in ['unassigned', 'assigned'])
+            && nextData.status == 'Confirmed')
+          || (nextData.dispatchStatus == 'picked_up'
+            && 'dispatchStatus' in prevData
+            && prevData.dispatchStatus == 'en_route_pickup'
+            && nextData.status == 'Picked Up')
+          || (nextData.dispatchStatus == 'completed'
+            && 'dispatchStatus' in prevData
+            && prevData.dispatchStatus == 'picked_up'
+            && nextData.status == 'Completed')
+        );
     }
 
     // Public can browse configured cities & routes; admins manage catalog.
@@ -135,7 +166,7 @@ service cloud.firestore {
     }
 
     // Public can browse EV fleet; admins manage fleet.
-    // During charter transactions or driver completion, signed-in user/driver updates only activeSlots.
+    // Customers append a charter slot when booking; assigned drivers remove completed charter slot on finish.
     match /cars/{carId} {
       allow get: if isValidId(carId);
       allow list: if true;
@@ -145,7 +176,15 @@ service cloud.firestore {
         || (isSignedIn()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeSlots'])
           && request.resource.data.activeSlots is list
-          && request.resource.data.activeSlots.size() <= 200)
+          && request.resource.data.activeSlots.size() <= 200
+          && (
+            (!isDriver()
+              && resource.data.active == true
+              && (!('activeSlots' in resource.data) || request.resource.data.activeSlots.hasAll(resource.data.activeSlots)))
+            || (isDriver()
+              && 'activeSlots' in resource.data
+              && resource.data.activeSlots.hasAll(request.resource.data.activeSlots))
+          ))
       );
     }
 
@@ -173,7 +212,7 @@ service cloud.firestore {
         && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
         && request.resource.data.lng is number
         && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
-        && request.resource.data.updatedAt is string;
+        && request.resource.data.updatedAt is string && request.resource.data.updatedAt.size() <= 64;
       allow delete: if isValidId(driverId) && isAdmin();
     }
 
@@ -208,7 +247,7 @@ service cloud.firestore {
     }
 
     // Public can browse scheduled trips; admins publish/edit/delete.
-    // During seat transactions, signed-in customer booking updates only bookedSeatIds.
+    // During seat transactions, signed-in customer booking appends bookedSeatIds on non-cancelled trips.
     match /trips/{tripId} {
       allow get: if isValidId(tripId);
       allow list: if true;
@@ -216,21 +255,25 @@ service cloud.firestore {
       allow update: if isValidId(tripId) && (
         isAdmin()
         || (isSignedIn()
+          && !isDriver()
+          && (!('status' in resource.data) || resource.data.status != 'cancelled')
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookedSeatIds'])
           && request.resource.data.bookedSeatIds is list
-          && request.resource.data.bookedSeatIds.size() <= 10)
+          && request.resource.data.bookedSeatIds.size() >= 1
+          && request.resource.data.bookedSeatIds.size() <= 10
+          && request.resource.data.bookedSeatIds[0] is string
+          && (!('bookedSeatIds' in resource.data) || request.resource.data.bookedSeatIds.hasAll(resource.data.bookedSeatIds)))
       );
     }
 
     // Customers submit Pending bookings and read own bookings;
-    // Drivers read/update ONLY bookings assigned to them (dispatchStatus + timestamps);
-    // Admins manage all bookings.
+    // Drivers read/update ONLY bookings assigned to them with validated forward dispatch transitions;
+    // Admins manage all bookings (preserving createdAt).
     match /bookings/{bookingId} {
       allow create: if isValidId(bookingId)
         && isSignedIn()
         && isValidBookingCreate(request.resource.data)
-        && !isDriver()
-        && (isAdmin() || !('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid);
+        && !isDriver();
       allow get: if isValidId(bookingId)
         && (isAdmin()
           || (isSignedIn() && resource.data.userId == request.auth.uid)
@@ -238,14 +281,10 @@ service cloud.firestore {
       allow list: if isAdmin()
         || (isSignedIn() && resource.data.userId == request.auth.uid)
         || isBookingAssignedToCurrentDriver(resource.data);
-      allow update: if isValidId(bookingId) && (
-        (isAdmin() && isValidBookingUpdate(request.resource.data))
+      allow update: if isValidId(bookingId) && isValidBookingUpdate(request.resource.data) && (
+        (isAdmin() && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt))
         || (isBookingAssignedToCurrentDriver(resource.data)
-          && isValidBookingUpdate(request.resource.data)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'dispatchStatus', 'acceptedAt', 'pickedUpAt', 'completedAt'
-          ])
-          && request.resource.data.dispatchStatus in ['en_route_pickup', 'picked_up', 'completed'])
+          && isValidDriverTransition(request.resource.data, resource.data))
       );
       allow delete: if isValidId(bookingId) && isPrimaryOwner();
     }
@@ -312,7 +351,16 @@ service cloud.firestore {
         ])
         && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
         && data.audience in ['user', 'admin', 'driver']
-        && data.kind in ['booking_created', 'booking_confirmed', 'booking_cancelled', 'payment_confirmed', 'driver_assigned']
+        && data.kind in [
+          'booking_created',
+          'booking_confirmed',
+          'booking_cancelled',
+          'payment_confirmed',
+          'driver_assigned',
+          'driver_en_route',
+          'driver_picked_up',
+          'trip_completed'
+        ]
         && data.bookingId is string && data.bookingId.size() >= 1 && data.bookingId.size() <= 128
         && data.referenceCode is string && data.referenceCode.size() >= 3 && data.referenceCode.size() <= 32
         && data.bookingType in ['seat', 'charter']
@@ -331,14 +379,14 @@ service cloud.firestore {
         && (!('targetUserEmail' in data) || (data.targetUserEmail is string && data.targetUserEmail.size() <= 160))
         && (!('actorUid' in data) || (data.actorUid is string && data.actorUid.size() <= 128))
         && data.read is bool
-        && data.createdAt is string && data.createdAt.size() <= 64;
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64;
     }
 
     function isTargetNotificationOwner(data) {
       return isSignedIn()
         && data.audience in ['user', 'driver']
-        && (data.targetUserId == request.auth.uid
-          || (hasEmail() && data.targetUserEmail == emailKey()));
+        && (('targetUserId' in data && data.targetUserId == request.auth.uid)
+          || (hasEmail() && 'targetUserEmail' in data && data.targetUserEmail == emailKey()));
     }
 
     // Customer, admin, and driver notifications.
@@ -348,17 +396,32 @@ service cloud.firestore {
         && (isAdmin() || isTargetNotificationOwner(resource.data));
       allow list: if isSignedIn()
         && (isAdmin()
-          || resource.data.targetUserId == request.auth.uid
-          || (hasEmail() && resource.data.targetUserEmail == emailKey()));
+          || ('targetUserId' in resource.data && resource.data.targetUserId == request.auth.uid)
+          || (hasEmail() && 'targetUserEmail' in resource.data && resource.data.targetUserEmail == emailKey()));
       allow create: if isValidId(notifId)
         && isSignedIn()
         && isValidNotification(request.resource.data)
-        && (isAdmin()
-          || (request.resource.data.audience == 'admin'
+        && (
+          isAdmin()
+          || (!isDriver()
+            && request.resource.data.audience == 'admin'
             && request.resource.data.kind == 'booking_created'
+            && 'actorUid' in request.resource.data
             && request.resource.data.actorUid == request.auth.uid
             && !('targetUserId' in request.resource.data)
-            && request.resource.data.read == false));
+            && request.resource.data.read == false
+            && exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)))
+          || (isDriver()
+            && request.resource.data.audience in ['admin', 'user']
+            && request.resource.data.kind in ['driver_en_route', 'driver_picked_up', 'trip_completed']
+            && 'actorUid' in request.resource.data
+            && request.resource.data.actorUid == request.auth.uid
+            && request.resource.data.read == false
+            && exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+            && isBookingAssignedToCurrentDriver(
+              get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data
+            ))
+        );
       allow update: if isValidId(notifId)
         && isSignedIn()
         && isValidNotification(request.resource.data)

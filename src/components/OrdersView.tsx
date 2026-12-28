@@ -142,6 +142,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [trackingBookingId, setTrackingBookingId] = useState<string | null>(null);
   const [liveTrackedLocation, setLiveTrackedLocation] =
     useState<DriverLiveLocation | null>(null);
+  const [browserNotifPerm, setBrowserNotifPerm] = useState<NotificationPermission | 'unsupported'>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
 
   const unreadNotifIds = useMemo(
     () => notifications.filter((n) => !n.read).map((n) => n.id),
@@ -341,16 +344,32 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             )}
           </h2>
 
-          {unreadNotifIds.length > 0 && onMarkAllNotificationsRead && (
-            <button
-              type="button"
-              onClick={() => onMarkAllNotificationsRead(unreadNotifIds)}
-              className="min-h-[32px] inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-2.5 text-[11px] font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer interactive-press"
-            >
-              <CheckCheck className="h-3.5 w-3.5" />
-              {lang === 'my' ? 'အားလုံးဖတ်ပြီး' : 'Mark all read'}
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {browserNotifPerm === 'default' && (
+              <button
+                type="button"
+                onClick={() => {
+                  void Notification.requestPermission()
+                    .then((perm) => setBrowserNotifPerm(perm))
+                    .catch(() => {});
+                }}
+                className="min-h-[32px] inline-flex items-center gap-1 rounded-xl bg-[#FFF6CC] dark:bg-[#FFCE00]/15 hover:bg-[#FFCE00] px-2.5 text-[11px] font-extrabold text-[#1E2538] dark:text-[#FFCE00] dark:hover:text-[#1E2538] cursor-pointer interactive-press"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                {lang === 'my' ? 'အသိပေးချက် ဖွင့်မည်' : 'Enable Alerts'}
+              </button>
+            )}
+            {unreadNotifIds.length > 0 && onMarkAllNotificationsRead && (
+              <button
+                type="button"
+                onClick={() => onMarkAllNotificationsRead(unreadNotifIds)}
+                className="min-h-[32px] inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-2.5 text-[11px] font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer interactive-press"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                {lang === 'my' ? 'အားလုံးဖတ်ပြီး' : 'Mark all read'}
+              </button>
+            )}
+          </div>
         </div>
 
         {notifications.length === 0 ? (
@@ -363,6 +382,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           <div className="space-y-2">
             {visibleNotifications.map((notif) => {
               const isCancelled = notif.kind === 'booking_cancelled';
+              const isDriverProgress =
+                notif.kind === 'driver_en_route' || notif.kind === 'driver_picked_up';
               const targetBooking = myBookings.find((b) => b.id === notif.bookingId);
               const timeLabel = new Date(notif.createdAt).toLocaleString([], {
                 month: 'short',
@@ -393,11 +414,15 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       className={`mt-0.5 h-7 w-7 rounded-xl flex items-center justify-center shrink-0 ${
                         isCancelled
                           ? 'bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300'
-                          : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                          : isDriverProgress
+                            ? 'bg-sky-100 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300'
+                            : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                       }`}
                     >
                       {isCancelled ? (
                         <XCircle className="h-4 w-4" />
+                      ) : isDriverProgress ? (
+                        <Navigation className="h-4 w-4" />
                       ) : (
                         <CheckCircle2 className="h-4 w-4" />
                       )}

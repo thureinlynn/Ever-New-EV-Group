@@ -58,6 +58,7 @@ import {
 } from '../utils/availability';
 import { REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
 import { DEFAULT_PAYMENT_METHOD } from '../constants/payments';
+import { isFirebaseConfigured } from '../services/firebase';
 import { CorridorMapHero } from './CorridorMapHero';
 import { DriverContactButtons } from './DriverContactButtons';
 import { PaymentMethodSelector } from './PaymentMethodSelector';
@@ -71,6 +72,7 @@ interface CharterCarViewProps {
   trips: Trip[];
   bookings: Booking[];
   currentUser?: UserProfile | null;
+  isOnline?: boolean;
   lang: Language;
   t: TranslationStrings;
   onChangeRoute: (route: RouteId) => void;
@@ -99,6 +101,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
   trips,
   bookings,
   currentUser,
+  isOnline = true,
   lang,
   t,
   onChangeRoute,
@@ -107,6 +110,8 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
   onRequireAuth,
   onConfirmCharterBooking,
 }) => {
+  const isOfflineCloudBlock =
+    !isOnline && isFirebaseConfigured && currentUser?.provider !== 'demo';
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
   const [passengerName, setPassengerName] = useState(currentUser?.displayName ?? '');
   const [passengerPhone, setPassengerPhone] = useState('');
@@ -955,6 +960,21 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                   </span>
                 </div>
 
+                {isOfflineCloudBlock && (
+                  <div
+                    role="alert"
+                    data-testid="charter-offline-warning"
+                    className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>
+                      {lang === 'my'
+                        ? 'အင်တာနက် ပြတ်တောက်နေပါသည် — Cloud ဘိုကင်တင်ရန် အွန်လိုင်းပြန်ချိတ်ပါ။'
+                        : 'You are offline — reconnect to submit your charter booking to Cloud dispatch.'}
+                    </span>
+                  </div>
+                )}
+
                 {errorMsg && (
                   <div
                     role="alert"
@@ -967,8 +987,8 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
 
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-65 text-[#1E2538] text-sm font-extrabold interactive-press cursor-pointer shadow-sm"
+                  disabled={submitting || isOfflineCloudBlock}
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-65 text-[#1E2538] text-sm font-extrabold interactive-press cursor-pointer disabled:cursor-not-allowed shadow-sm"
                 >
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>

@@ -191,7 +191,7 @@
       "required": [
         "referenceCode", "type", "route", "date", "departureTime",
         "carId", "seats", "customerName", "phone",
-        "pickup", "dropoff", "paymentMethod", "totalFareMmk", "status"
+        "pickup", "dropoff", "paymentMethod", "totalFareMmk", "status", "createdAt"
       ]
     },
     "UserProfile": {
@@ -245,7 +245,19 @@
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
         "audience": { "type": "string", "enum": ["user", "admin", "driver"] },
-        "kind": { "type": "string", "enum": ["booking_created", "booking_confirmed", "booking_cancelled", "payment_confirmed", "driver_assigned"] },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "booking_created",
+            "booking_confirmed",
+            "booking_cancelled",
+            "payment_confirmed",
+            "driver_assigned",
+            "driver_en_route",
+            "driver_picked_up",
+            "trip_completed"
+          ]
+        },
         "bookingId": { "type": "string", "maxLength": 128 },
         "referenceCode": { "type": "string", "maxLength": 32 },
         "bookingType": { "type": "string", "enum": ["seat", "charter"] },

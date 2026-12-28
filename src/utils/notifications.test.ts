@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Booking, UserProfile, Vehicle } from '../types';
+import type { Booking, DriverProfile, UserProfile, Vehicle } from '../types';
 import {
   buildAdminBookingNotification,
+  buildAdminDriverLifecycleNotification,
+  buildDriverCancelledNotification,
+  buildDriverDispatchNotification,
   buildUserBookingNotification,
+  dispatchBrowserNotification,
   mergeAdminNotifications,
+  mergeDriverNotifications,
   mergeUserNotifications,
 } from './notifications';
 
@@ -32,6 +37,26 @@ const sampleUser: UserProfile = {
   photoUrl: '',
   role: 'user',
   provider: 'password',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+};
+
+const sampleDriver: DriverProfile = {
+  id: 'driver1@evernewev.com',
+  authUid: 'drv-1',
+  email: 'driver1@evernewev.com',
+  role: 'driver',
+  fullName: 'Ko Tun',
+  nrc: '7/TaKaNa(N)111222',
+  licenseNumber: 'B-9001',
+  licenseExpiryDate: '2027-09-01',
+  phone: '09123456',
+  viberNumber: '09123456',
+  address: 'Taungoo',
+  emergencyContacts: [],
+  active: true,
+  assignedVehicleId: 'veh-1',
+  addedBy: 'admin@evernewev.com',
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-01T00:00:00.000Z',
 };
@@ -71,7 +96,7 @@ test('buildAdminBookingNotification builds brief admin booking summary', () => {
   assert.match(n.messageEn, /A1, B1/);
 });
 
-test('buildUserBookingNotification creates confirm and cancel user alerts', () => {
+test('buildUserBookingNotification creates confirm, cancel, and driver progress user alerts', () => {
   const confirmed = buildUserBookingNotification(sampleBooking, 'booking_confirmed', sampleVehicle);
   assert.equal(confirmed.audience, 'user');
   assert.equal(confirmed.kind, 'booking_confirmed');
@@ -80,6 +105,18 @@ test('buildUserBookingNotification creates confirm and cancel user alerts', () =
   const cancelled = buildUserBookingNotification(sampleBooking, 'booking_cancelled', sampleVehicle);
   assert.equal(cancelled.kind, 'booking_cancelled');
   assert.match(cancelled.titleEn, /Cancelled/);
+
+  const enRoute = buildUserBookingNotification(sampleBooking, 'driver_en_route', sampleVehicle);
+  assert.equal(enRoute.kind, 'driver_en_route');
+  assert.match(enRoute.titleEn, /On the Way/);
+
+  const pickedUp = buildUserBookingNotification(sampleBooking, 'driver_picked_up', sampleVehicle);
+  assert.equal(pickedUp.kind, 'driver_picked_up');
+  assert.match(pickedUp.titleEn, /Picked Up/);
+
+  const completed = buildUserBookingNotification(sampleBooking, 'trip_completed', sampleVehicle);
+  assert.equal(completed.kind, 'trip_completed');
+  assert.match(completed.titleEn, /Completed/);
 });
 
 test('mergeUserNotifications includes user-targeted notifications and respects read/dismiss state', () => {
@@ -136,6 +173,75 @@ test('mergeAdminNotifications skips counter-walkin bookings and deduplicates exp
   assert.equal(merged[0].id, explicit[0].id);
 });
 
+test('mergeAdminNotifications retains multiple lifecycle alerts for the same bookingId', () => {
+  const created = buildAdminBookingNotification(sampleBooking, sampleVehicle, 'usr-100', '2026-12-27T08:00:00.000Z');
+  const enRoute = buildAdminDriverLifecycleNotification(sampleBooking, 'driver_en_route', sampleVehicle, sampleDriver.authUid, '2026-12-27T08:15:00.000Z');
+  const pickedUp = buildAdminDriverLifecycleNotification(sampleBooking, 'driver_picked_up', sampleVehicle, sampleDriver.authUid, '2026-12-27T08:30:00.000Z');
+  const completed = buildAdminDriverLifecycleNotification(sampleBooking, 'trip_completed', sampleVehicle, sampleDriver.authUid, '2026-12-27T12:00:00.000Z');
+
+  const merged = mergeAdminNotifications({
+    explicitNotifications: [created, enRoute, pickedUp, completed],
+    bookings: [sampleBooking],
+    vehicles: [sampleVehicle],
+    readIds: [],
+    dismissedIds: [],
+  });
+
+  assert.equal(merged.length, 4);
+  assert.deepEqual(
+    merged.map((m) => m.kind),
+    ['trip_completed', 'driver_picked_up', 'driver_en_route', 'booking_created']
+  );
+});
+
+test('mergeDriverNotifications retains dispatch and cancellation alerts for the same booking', () => {
+  const driverSession: UserProfile = {
+    uid: sampleDriver.authUid,
+    email: sampleDriver.email,
+    displayName: sampleDriver.fullName,
+    photoUrl: '',
+    role: 'driver',
+    provider: 'password',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
+  const assigned = buildDriverDispatchNotification(
+    { ...sampleBooking, assignedDriverId: 'drv-1', assignedDriverEmail: 'driver1@evernewev.com' },
+    {
+      targetDriverId: sampleDriver.authUid,
+      targetDriverEmail: sampleDriver.email,
+      vehicle: sampleVehicle,
+      actorUid: 'admin-1',
+      nowIso: '2026-12-27T08:05:00.000Z',
+    }
+  );
+  const cancelled = buildDriverCancelledNotification(
+    { ...sampleBooking, status: 'Cancelled', assignedDriverId: 'drv-1', assignedDriverEmail: 'driver1@evernewev.com' },
+    {
+      targetDriverId: sampleDriver.authUid,
+      targetDriverEmail: sampleDriver.email,
+      vehicle: sampleVehicle,
+      actorUid: 'admin-1',
+      nowIso: '2026-12-27T08:20:00.000Z',
+    }
+  );
+
+  const merged = mergeDriverNotifications({
+    explicitNotifications: [assigned, cancelled],
+    assignedBookings: [],
+    vehicles: [sampleVehicle],
+    currentUser: driverSession,
+    readIds: [],
+    dismissedIds: [],
+  });
+
+  assert.equal(merged.length, 2);
+  assert.deepEqual(
+    merged.map((m) => m.kind),
+    ['booking_cancelled', 'driver_assigned']
+  );
+});
+
 test('Pending bookings NEVER synthesize booking_confirmed notifications for user', () => {
   const pendingBooking: Booking = {
     ...sampleBooking,
@@ -182,4 +288,25 @@ test('mergeAdminNotifications synthesizes alert for userEmail-only booking and s
   assert.equal(merged[0].referenceCode, 'EVS-8888');
 });
 
+test('dispatchBrowserNotification deduplicates repeated notification IDs', () => {
+  const seen = new Set<string>();
+  const notif = buildAdminBookingNotification(sampleBooking, sampleVehicle, 'usr-100', '2026-12-27T08:05:00.000Z');
+  let fired = 0;
+
+  const originalNotification = (globalThis as { Notification?: unknown }).Notification;
+  class FakeNotification {
+    static permission = 'granted';
+    constructor() {
+      fired += 1;
+    }
+  }
+  (globalThis as { Notification?: unknown }).Notification = FakeNotification;
+  try {
+    assert.equal(dispatchBrowserNotification(notif, 'en', seen), true);
+    assert.equal(dispatchBrowserNotification(notif, 'en', seen), false);
+    assert.equal(fired, 1);
+  } finally {
+    (globalThis as { Notification?: unknown }).Notification = originalNotification;
+  }
+});
 

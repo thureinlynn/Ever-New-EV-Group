@@ -8,7 +8,9 @@ import {
   clampToMinPrebookDate,
   computeDailyAnalytics,
   computeEtaTime,
+  countPendingBookings,
   findNextAvailableCharterDate,
+  generateUniqueEntityId,
   getMinPrebookDate,
   getPrebookDateChips,
   getRouteEndpoints,
@@ -434,6 +436,22 @@ test('findNextAvailableCharterDate skips dates with conflicting trips or charter
   assert.equal(next, '2026-12-31');
 });
 
+test('countPendingBookings counts Pending bookings across all dates and excludes Confirmed/Cancelled', () => {
+  const bookings: Booking[] = [
+    { ...seatBooking, id: 'p-1', date: '2026-12-29', status: 'Pending' },
+    { ...charterBooking, id: 'p-2', date: '2027-01-05', status: 'Pending' },
+    { ...seatBooking, id: 'c-1', date: '2026-12-29', status: 'Confirmed' },
+    { ...seatBooking, id: 'x-1', date: '2026-12-29', status: 'Cancelled' },
+  ];
+  assert.equal(countPendingBookings(bookings), 2);
+});
 
-
-
+test('generateUniqueEntityId creates distinct safe IDs on rapid consecutive calls', () => {
+  const ids = new Set<string>();
+  for (let i = 0; i < 200; i += 1) {
+    const id = generateUniqueEntityId('bk');
+    assert.match(id, /^bk-[a-z0-9-]+$/);
+    ids.add(id);
+  }
+  assert.equal(ids.size, 200);
+});

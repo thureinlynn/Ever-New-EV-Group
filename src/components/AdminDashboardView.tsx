@@ -64,6 +64,7 @@ import type {
 import type { TranslationStrings } from '../i18n/translations';
 import {
   computeDailyAnalytics,
+  countPendingBookings,
   formatMmk,
   formatTimeDisplay,
   getRouteLabel,
@@ -266,6 +267,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [confirmingPayId, setConfirmingPayId] = useState<string | null>(null);
   const [deleteVehicleError, setDeleteVehicleError] = useState<string | null>(null);
   const [rulesCopied, setRulesCopied] = useState(false);
+  const [browserNotifPerm, setBrowserNotifPerm] = useState<NotificationPermission | 'unsupported'>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
 
   // Admin account form state
   const [newAdminEmail, setNewAdminEmail] = useState('');
@@ -292,6 +296,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     for (const v of db.vehicles) layouts[v.id] = v.layout;
     return computeDailyAnalytics(today, db.trips, db.bookings, layouts);
   }, [today, db.vehicles, db.trips, db.bookings]);
+
+  const totalPendingCount = useMemo(
+    () => countPendingBookings(db.bookings),
+    [db.bookings]
+  );
 
   const filteredBookings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -563,7 +572,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       label: t.admin.tabBookings,
       shortLabel: lang === 'my' ? 'ဘိုကင်' : 'Orders',
       icon: <ClipboardList className="h-4.5 w-4.5" />,
-      badge: analytics.pendingCount > 0 ? analytics.pendingCount : undefined,
+      badge: totalPendingCount > 0 ? totalPendingCount : undefined,
     },
     {
       key: 'operations',
@@ -866,7 +875,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {browserNotifPerm === 'default' && (
+              <button
+                type="button"
+                onClick={() => {
+                  void Notification.requestPermission()
+                    .then((perm) => setBrowserNotifPerm(perm))
+                    .catch(() => {});
+                }}
+                className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-[#FFF6CC] dark:bg-[#FFCE00]/15 hover:bg-[#FFCE00] px-2.5 text-xs font-extrabold text-[#1E2538] dark:text-[#FFCE00] dark:hover:text-[#1E2538] cursor-pointer interactive-press"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                {lang === 'my' ? 'အသိပေးချက် ဖွင့်မည်' : 'Enable Alerts'}
+              </button>
+            )}
             {unreadAdminNotifIds.length > 0 && onMarkAllNotificationsRead && (
               <button
                 type="button"
