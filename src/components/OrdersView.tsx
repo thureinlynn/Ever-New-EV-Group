@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   BadgeCheck,
+  Bell,
   Calendar,
   Check,
+  CheckCheck,
   CheckCircle2,
   ChevronRight,
   ClipboardList,
@@ -10,13 +12,19 @@ import {
   Copy,
   FileText,
   History,
+  Navigation,
   ReceiptText,
   Ticket,
   UserRound,
+  X,
+  XCircle,
 } from 'lucide-react';
 import type {
+  AppNotification,
   Booking,
   BookingStatus,
+  DispatchStatus,
+  DriverLiveLocation,
   Language,
   UserProfile,
   Vehicle,
@@ -28,9 +36,18 @@ import {
   getRouteLabel,
   getSeatLayout,
 } from '../utils/availability';
+import {
+  normalizeBookingDispatchStatus,
+  resolveBookingRouteGeo,
+} from '../utils/dispatchLifecycle';
 import { CarSeatIcon } from './CarSeatIcon';
+import { DriverContactButtons } from './DriverContactButtons';
 import { VehicleCardImage } from './VehicleCardImage';
 import { REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
+
+const LiveTrackingMap = lazy(() =>
+  import('./LiveTrackingMap').then((m) => ({ default: m.LiveTrackingMap }))
+);
 
 type BookingFilterTab = 'all' | 'active' | 'history';
 
@@ -38,9 +55,18 @@ interface OrdersViewProps {
   currentUser: UserProfile | null;
   bookings: Booking[];
   vehicles: Vehicle[];
+  driverLocations?: DriverLiveLocation[];
+  onSubscribeDriverLocation?: (
+    driverId: string,
+    onUpdate: (loc: DriverLiveLocation | null) => void
+  ) => () => void;
+  notifications?: AppNotification[];
   lang: Language;
   t: TranslationStrings;
   onSelectBooking: (booking: Booking) => void;
+  onMarkNotificationRead?: (id: string) => void;
+  onMarkAllNotificationsRead?: (ids: string[]) => void;
+  onDismissNotification?: (id: string) => void;
   onGoToSignIn: () => void;
 }
 
@@ -64,17 +90,68 @@ const PROGRESS_STEPS: { key: BookingStatus; labelEn: string; labelMy: string }[]
   { key: 'Completed', labelEn: 'Completed', labelMy: 'ပြီးဆုံး' },
 ];
 
+const DISPATCH_CHIP: Record<
+  DispatchStatus,
+  { en: string; my: string; classes: string }
+> = {
+  unassigned: {
+    en: 'Awaiting Driver Dispatch',
+    my: 'ယာဉ်မောင်း သတ်မှတ်ရန် စောင့်ဆိုင်း',
+    classes: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  },
+  assigned: {
+    en: 'Driver Assigned',
+    my: 'ယာဉ်မောင်း သတ်မှတ်ပြီး',
+    classes: 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300',
+  },
+  en_route_pickup: {
+    en: 'Driver Going to Pick Up',
+    my: 'ယာဉ်မောင်း သွားကြိုနေသည်',
+    classes: 'bg-[#FFCE00] text-[#1E2538]',
+  },
+  picked_up: {
+    en: 'Picked Up · En Route',
+    my: 'ကြိုပြီး · လမ်းခရီးသွားနေသည်',
+    classes: 'bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-200',
+  },
+  completed: {
+    en: 'Completed',
+    my: 'ပြီးဆုံး',
+    classes: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
+  },
+};
+
 export const OrdersView: React.FC<OrdersViewProps> = ({
   currentUser,
   bookings,
   vehicles,
+  driverLocations = [],
+  onSubscribeDriverLocation,
+  notifications = [],
   lang,
   t,
   onSelectBooking,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onDismissNotification,
   onGoToSignIn,
 }) => {
   const [bookingTab, setBookingTab] = useState<BookingFilterTab>('all');
   const [copiedRefCode, setCopiedRefCode] = useState<string | null>(null);
+  const [showAllNotifs, setShowAllNotifs] = useState(false);
+  const [trackingBookingId, setTrackingBookingId] = useState<string | null>(null);
+  const [liveTrackedLocation, setLiveTrackedLocation] =
+    useState<DriverLiveLocation | null>(null);
+
+  const unreadNotifIds = useMemo(
+    () => notifications.filter((n) => !n.read).map((n) => n.id),
+    [notifications]
+  );
+
+  const visibleNotifications = useMemo(
+    () => (showAllNotifs ? notifications : notifications.slice(0, 4)),
+    [notifications, showAllNotifs]
+  );
 
   const vehicleMap = useMemo(() => {
     const map = new Map<string, Vehicle>();
@@ -123,6 +200,37 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     if (bookingTab === 'history') return rideHistoryList;
     return myBookings;
   }, [bookingTab, activeBookingsList, rideHistoryList, myBookings]);
+
+  const trackedBooking = useMemo(
+    () =>
+      activeBookingsList.find(
+        (b) =>
+          b.id === trackingBookingId &&
+          b.status !== 'Pending' &&
+          b.status !== 'Cancelled' &&
+          b.status !== 'Completed'
+      ) ?? null,
+    [activeBookingsList, trackingBookingId]
+  );
+
+  // Scoped real-time location subscription ONLY for the single tracked active trip
+  useEffect(() => {
+    if (!trackedBooking || !onSubscribeDriverLocation) {
+      setLiveTrackedLocation(null);
+      return;
+    }
+    const veh = vehicleMap.get(trackedBooking.vehicleId);
+    const driverId =
+      trackedBooking.assignedDriverId || veh?.assignedDriverId || '';
+    if (!driverId) return;
+
+    const unsub = onSubscribeDriverLocation(driverId, (loc) => {
+      setLiveTrackedLocation(loc);
+    });
+    return () => {
+      unsub();
+    };
+  }, [trackedBooking?.id, trackedBooking?.assignedDriverId, onSubscribeDriverLocation, vehicleMap]);
 
   const copyBookingRef = async (code: string) => {
     try {
@@ -212,6 +320,140 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             </p>
           </div>
         </div>
+      </section>
+
+      {/* Booking Confirm / Cancel Notifications directly under Orders & Trips - My Orders */}
+      <section
+        data-testid="user-notifications-section"
+        aria-label={lang === 'my' ? 'အကြောင်းကြားချက်များ' : 'Notifications'}
+        className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.09)] p-4 sm:p-5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-sm sm:text-base font-extrabold text-[#1E2538] dark:text-white flex items-center gap-2">
+            <span className="h-8 w-8 rounded-full bg-[#FFF6CC] dark:bg-[#FFCE00]/15 text-[#1E2538] dark:text-[#FFCE00] flex items-center justify-center shrink-0">
+              <Bell className="h-4 w-4" />
+            </span>
+            <span>{lang === 'my' ? 'ဘိုကင် အကြောင်းကြားချက်များ' : 'Notifications'}</span>
+            {unreadNotifIds.length > 0 && (
+              <span className="inline-flex items-center justify-center rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
+                {unreadNotifIds.length} {lang === 'my' ? 'အသစ်' : 'new'}
+              </span>
+            )}
+          </h2>
+
+          {unreadNotifIds.length > 0 && onMarkAllNotificationsRead && (
+            <button
+              type="button"
+              onClick={() => onMarkAllNotificationsRead(unreadNotifIds)}
+              className="min-h-[32px] inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-2.5 text-[11px] font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer interactive-press"
+            >
+              <CheckCheck className="h-3.5 w-3.5" />
+              {lang === 'my' ? 'အားလုံးဖတ်ပြီး' : 'Mark all read'}
+            </button>
+          )}
+        </div>
+
+        {notifications.length === 0 ? (
+          <p className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/50 px-3.5 py-2.5 text-xs text-slate-500 dark:text-slate-400">
+            {lang === 'my'
+              ? 'ဘိုကင် အတည်ပြုခြင်း သို့မဟုတ် ပယ်ဖျက်ခြင်း အကြောင်းကြားချက်များ ဤနေရာတွင် ပေါ်လာပါမည်။'
+              : 'Booking confirmation and cancellation updates will appear right here.'}
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {visibleNotifications.map((notif) => {
+              const isCancelled = notif.kind === 'booking_cancelled';
+              const targetBooking = myBookings.find((b) => b.id === notif.bookingId);
+              const timeLabel = new Date(notif.createdAt).toLocaleString([], {
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              });
+              return (
+                <div
+                  key={notif.id}
+                  className={`rounded-2xl border px-3.5 py-3 flex items-start justify-between gap-2.5 transition-colors ${
+                    isCancelled
+                      ? 'bg-red-50/70 dark:bg-red-950/30 border-red-200/90 dark:border-red-900/70'
+                      : notif.read
+                        ? 'bg-[#F5F6FA]/80 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800'
+                        : 'bg-[#FFFDF2] dark:bg-yellow-950/20 border-[#FFCE00]/80 dark:border-yellow-700/70'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onMarkNotificationRead?.(notif.id);
+                      if (targetBooking) onSelectBooking(targetBooking);
+                    }}
+                    className="flex-1 min-w-0 text-left flex items-start gap-2.5 cursor-pointer"
+                  >
+                    <span
+                      className={`mt-0.5 h-7 w-7 rounded-xl flex items-center justify-center shrink-0 ${
+                        isCancelled
+                          ? 'bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300'
+                          : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                      }`}
+                    >
+                      {isCancelled ? (
+                        <XCircle className="h-4 w-4" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4" />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        {!notif.read && (
+                          <span
+                            aria-label="Unread"
+                            className="h-2 w-2 rounded-full bg-red-600 shrink-0"
+                          />
+                        )}
+                        <p className="text-xs font-extrabold text-[#1E2538] dark:text-white truncate">
+                          {lang === 'my' ? notif.titleMy : notif.titleEn}
+                        </p>
+                        <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 tabular-nums">
+                          {timeLabel}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-snug">
+                        {lang === 'my' ? notif.messageMy : notif.messageEn}
+                      </p>
+                    </div>
+                  </button>
+
+                  {onDismissNotification && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissNotification(notif.id)}
+                      aria-label={lang === 'my' ? 'အကြောင်းကြားချက် ပိတ်မည်' : `Dismiss ${notif.referenceCode}`}
+                      className="h-7 w-7 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+
+            {notifications.length > 4 && (
+              <button
+                type="button"
+                onClick={() => setShowAllNotifs((v) => !v)}
+                className="w-full min-h-[34px] rounded-xl bg-[#F5F6FA] dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-xs font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer"
+              >
+                {showAllNotifs
+                  ? lang === 'my'
+                    ? 'အကျဉ်းချုပ်ပြမည်'
+                    : 'Show fewer notifications'
+                  : lang === 'my'
+                    ? `အကြောင်းကြားချက်အားလုံး ကြည့်ရန် (${notifications.length})`
+                    : `Show all notifications (${notifications.length})`}
+              </button>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Current Active Booking Status Cards (supports multiple active orders) */}
@@ -352,10 +594,24 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300">
-                    <CheckCircle2 className="h-4 w-4 text-[#F59E0B] dark:text-[#FFCE00]" />
-                    {activeBooking.status} · {activeBooking.paymentMethod}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300">
+                      <CheckCircle2 className="h-4 w-4 text-[#F59E0B] dark:text-[#FFCE00]" />
+                      {activeBooking.status} · {activeBooking.paymentMethod}
+                    </span>
+                    {activeBooking.status !== 'Pending' && (() => {
+                      const ds = normalizeBookingDispatchStatus(activeBooking);
+                      const chip = DISPATCH_CHIP[ds];
+                      return (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${chip.classes}`}
+                        >
+                          {lang === 'my' ? chip.my : chip.en}
+                        </span>
+                      );
+                    })()}
+                  </div>
+
                   <div className="flex items-center gap-3">
                     <span className="font-mono text-base font-extrabold text-[#1E2538] dark:text-white tabular-nums">
                       {formatMmk(activeBooking.totalFareMmk)}
@@ -379,6 +635,95 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {/* Assigned Driver Contact & Live Map Toggle (for Confirmed / Picked Up trips) */}
+                {activeBooking.status !== 'Pending' && (() => {
+                  const driverName =
+                    activeBooking.assignedDriverName || activeVehicle?.driverName;
+                  const driverPhone =
+                    activeBooking.assignedDriverPhone || activeVehicle?.driverPhone;
+                  const driverViber =
+                    activeBooking.assignedDriverViber || activeVehicle?.driverViber;
+                  const driverId =
+                    activeBooking.assignedDriverId || activeVehicle?.assignedDriverId;
+                  const driverEmail = (
+                    activeBooking.assignedDriverEmail ||
+                    activeVehicle?.assignedDriverEmail ||
+                    ''
+                  ).toLowerCase();
+                  const isMapOpen = trackingBookingId === activeBooking.id;
+                  const localMatchedLoc = driverLocations.find(
+                    (l) =>
+                      (driverId && l.driverId === driverId) ||
+                      (driverEmail && l.driverEmail.toLowerCase() === driverEmail)
+                  );
+                  const resolvedLoc =
+                    (isMapOpen && liveTrackedLocation) || localMatchedLoc || null;
+                  const routeGeo = resolveBookingRouteGeo(activeBooking);
+
+                  return (
+                    <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {t.common.driver}:
+                          </span>
+                          <span className="font-bold text-[#1E2538] dark:text-white">
+                            {driverName || '—'}
+                          </span>
+                          <DriverContactButtons
+                            phone={driverPhone}
+                            viberNumber={driverViber}
+                            driverName={driverName}
+                            lang={lang}
+                            compact
+                          />
+                        </div>
+
+                        {(driverId || driverEmail) && (
+                          <button
+                            type="button"
+                            data-testid={`track-ev-btn-${activeBooking.referenceCode}`}
+                            onClick={() =>
+                              setTrackingBookingId(isMapOpen ? null : activeBooking.id)
+                            }
+                            className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold cursor-pointer interactive-press ${
+                              isMapOpen
+                                ? 'bg-[#1E2538] text-[#FFCE00]'
+                                : 'bg-[#FFF6CC] dark:bg-yellow-950/50 text-[#1E2538] dark:text-[#FFCE00]'
+                            }`}
+                          >
+                            <Navigation className="h-3.5 w-3.5" />
+                            {isMapOpen
+                              ? lang === 'my'
+                                ? 'Live Map ပိတ်မည်'
+                                : 'Hide Live Map'
+                              : lang === 'my'
+                                ? 'EV တည်နေရာ တိုက်ရိုက်ကြည့်'
+                                : 'Track EV Live'}
+                          </button>
+                        )}
+                      </div>
+
+                      {isMapOpen && (
+                        <Suspense
+                          fallback={
+                            <div className="h-56 rounded-2xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                          }
+                        >
+                          <LiveTrackingMap
+                            origin={routeGeo.origin}
+                            destination={routeGeo.destination}
+                            liveLocation={resolvedLoc}
+                            driverName={driverName}
+                            plateNumber={activeVehicle?.plateNumber}
+                            lang={lang}
+                          />
+                        </Suspense>
+                      )}
+                    </div>
+                  );
+                })()}
               </section>
             );
           })}

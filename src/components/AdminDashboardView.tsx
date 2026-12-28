@@ -1,12 +1,17 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowLeft,
   BadgeCheck,
+  Bell,
   CalendarClock,
   CarFront,
   Check,
+  CheckCheck,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Cloud,
   Copy,
@@ -15,30 +20,38 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileBadge2,
   FileText,
   HardDrive,
   KeyRound,
   Loader2,
   LogOut,
+  Navigation,
   PhoneCall,
   Plus,
   ReceiptText,
   RefreshCw,
   RotateCcw,
   Search,
+  Send,
   ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
+  UserCheck,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import type {
   AdminAccount,
   AppDatabase,
+  AppNotification,
   Booking,
   BookingStatus,
   BookingType,
+  DriverLiveLocation,
+  DriverProfile,
   ExpenseEntry,
   Language,
   PaymentMethod,
@@ -56,15 +69,24 @@ import {
   getSeatLayout,
   toLocalDateString,
 } from '../utils/availability';
+import {
+  normalizeBookingDispatchStatus,
+  resolveAssignedDriverSnapshot,
+} from '../utils/dispatchLifecycle';
+import { AdminDriversPanel } from './AdminDriversPanel';
 import { AdminErpPanel } from './AdminErpPanel';
 import { AdminFleetPanel, type AdminMutationResult } from './AdminFleetPanel';
 import { AdminOnBehalfBookingModal } from './AdminOnBehalfBookingModal';
+import { AdminOperationsPanel } from './AdminOperationsPanel';
 import { AdminSeatSalesPanel } from './AdminSeatSalesPanel';
 import { AdminTripsPanel } from './AdminTripsPanel';
 import { CarSeatIcon } from './CarSeatIcon';
 import { ConfirmModal } from './ConfirmModal';
+import { DriverContactButtons } from './DriverContactButtons';
+import { TablePagination } from './TablePagination';
 import { appRepository } from '../services/repository';
 import { PRIMARY_OWNER_EMAIL } from '../services/cloudRepository';
+import { ADMIN_PAGE_SIZE, paginateItems } from '../utils/pagination';
 import { validateStaffAccountInput } from '../utils/staffValidation';
 import {
   firebaseDatabaseId,
@@ -73,7 +95,16 @@ import {
 } from '../services/firebase';
 import firestoreRulesText from '../../firestore.rules?raw';
 
-type AdminSubTab = 'bookings' | 'seatSales' | 'trips' | 'fleet' | 'erp' | 'admins' | 'data';
+type AdminSubTab =
+  | 'bookings'
+  | 'operations'
+  | 'seatSales'
+  | 'trips'
+  | 'fleet'
+  | 'drivers'
+  | 'erp'
+  | 'admins'
+  | 'data';
 
 const BOOKING_STATUSES: BookingStatus[] = [
   'Pending',
@@ -100,6 +131,8 @@ interface AdminDashboardViewProps {
   currentUser: UserProfile;
   db: AppDatabase;
   admins: AdminAccount[];
+  drivers?: DriverProfile[];
+  driverLocations?: DriverLiveLocation[];
   expenses: ExpenseEntry[];
   lang: Language;
   t: TranslationStrings;
@@ -109,11 +142,20 @@ interface AdminDashboardViewProps {
   onBackToProfile: () => void;
   onLogout: () => void;
   onUpdateBookingStatus: (booking: Booking, status: BookingStatus) => Promise<AdminMutationResult>;
+  onApproveDispatchBooking?: (
+    booking: Booking,
+    driver: DriverProfile | null
+  ) => Promise<AdminMutationResult>;
   onConfirmPayment: (booking: Booking) => Promise<AdminMutationResult>;
   onInspectBooking?: (booking: Booking) => void;
   onAddVehicle: (vehicle: Vehicle) => Promise<AdminMutationResult>;
   onUpdateVehicle: (vehicle: Vehicle) => Promise<AdminMutationResult>;
   onDeleteVehicle: (vehicleId: string) => Promise<AdminMutationResult>;
+  onSaveDriver?: (
+    driver: DriverProfile,
+    password?: string
+  ) => Promise<AdminMutationResult>;
+  onDeleteDriver?: (email: string) => Promise<AdminMutationResult>;
   onPublishTrip: (trip: Trip) => Promise<AdminMutationResult>;
   onUpdateTrip: (trip: Trip) => Promise<AdminMutationResult>;
   onAdminSellSeats: (payload: {
@@ -148,12 +190,18 @@ interface AdminDashboardViewProps {
   onSeedInitialData: () => Promise<AdminMutationResult>;
   onReplaceDatabase: (next: AppDatabase) => void;
   onResetDemo: () => void;
+  notifications?: AppNotification[];
+  onMarkNotificationRead?: (id: string) => void;
+  onMarkAllNotificationsRead?: (ids: string[]) => void;
+  onDismissNotification?: (id: string) => void;
 }
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   currentUser,
   db,
   admins,
+  drivers = [],
+  driverLocations = [],
   expenses,
   lang,
   t,
@@ -163,11 +211,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onBackToProfile,
   onLogout,
   onUpdateBookingStatus,
+  onApproveDispatchBooking,
   onConfirmPayment,
   onInspectBooking,
   onAddVehicle,
   onUpdateVehicle,
   onDeleteVehicle,
+  onSaveDriver,
+  onDeleteDriver,
   onPublishTrip,
   onUpdateTrip,
   onAdminSellSeats,
@@ -180,13 +231,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onSeedInitialData,
   onReplaceDatabase,
   onResetDemo,
+  notifications = [],
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onDismissNotification,
 }) => {
   const [subTab, setSubTab] = useState<AdminSubTab>('bookings');
   const [focusTripId, setFocusTripId] = useState<string | null>(null);
   const [onBehalfOpen, setOnBehalfOpen] = useState(false);
+  const [dispatchBooking, setDispatchBooking] = useState<Booking | null>(null);
+  const [selectedDriverEmail, setSelectedDriverEmail] = useState<string>('');
+  const [dispatching, setDispatching] = useState(false);
+  const [dispatchErr, setDispatchErr] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | BookingType>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | BookingStatus>('all');
+  const [bookingsPage, setBookingsPage] = useState(1);
+  const [adminsPage, setAdminsPage] = useState(1);
+  const [notifsPage, setNotifsPage] = useState(1);
+  const [notifsExpanded, setNotifsExpanded] = useState(true);
   const [resetOpen, setResetOpen] = useState(false);
   const [vehicleToDelete, setVehicleToDelete] = useState<Vehicle | null>(null);
   const [dataMessage, setDataMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -238,6 +301,26 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [db.bookings, searchQuery, typeFilter, statusFilter, vehicleMap]);
+
+  const bookingsPagination = useMemo(
+    () => paginateItems(filteredBookings, bookingsPage, ADMIN_PAGE_SIZE),
+    [filteredBookings, bookingsPage]
+  );
+
+  const adminsPagination = useMemo(
+    () => paginateItems(admins, adminsPage, ADMIN_PAGE_SIZE),
+    [admins, adminsPage]
+  );
+
+  const notifsPagination = useMemo(
+    () => paginateItems(notifications, notifsPage, ADMIN_PAGE_SIZE),
+    [notifications, notifsPage]
+  );
+
+  const unreadAdminNotifIds = useMemo(
+    () => notifications.filter((n) => !n.read).map((n) => n.id),
+    [notifications]
+  );
 
   const handleSeedClick = async () => {
     setSeeding(true);
@@ -383,17 +466,69 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
   };
 
+  const openDispatchModal = (booking: Booking) => {
+    const veh = vehicleMap.get(booking.vehicleId);
+    const snap = resolveAssignedDriverSnapshot(veh, drivers);
+    setSelectedDriverEmail(
+      (booking.assignedDriverEmail || snap.assignedDriverEmail || '').toLowerCase()
+    );
+    setDispatchErr('');
+    setDispatching(false);
+    setDispatchBooking(booking);
+  };
+
+  const handleDispatchSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dispatchBooking || !onApproveDispatchBooking) return;
+    setDispatchErr('');
+    const chosenDriver =
+      drivers.find(
+        (d) => d.email.trim().toLowerCase() === selectedDriverEmail.trim().toLowerCase()
+      ) ?? null;
+
+    setDispatching(true);
+    try {
+      const res = await onApproveDispatchBooking(dispatchBooking, chosenDriver);
+      if (!res.ok) {
+        setDispatchErr(res.error ?? 'Could not confirm dispatch.');
+        return;
+      }
+      setDispatchBooking(null);
+    } finally {
+      setDispatching(false);
+    }
+  };
+
+  const activeOpsCount = useMemo(
+    () =>
+      db.bookings.filter((b) => {
+        if (b.status === 'Cancelled' || b.status === 'Pending') return false;
+        const ds = normalizeBookingDispatchStatus(b);
+        return ds === 'assigned' || ds === 'en_route_pickup' || ds === 'picked_up';
+      }).length,
+    [db.bookings]
+  );
+
   const adminNavItems: {
     key: AdminSubTab;
     label: string;
     shortLabel: string;
     icon: React.ReactNode;
+    badge?: number;
   }[] = [
     {
       key: 'bookings',
       label: t.admin.tabBookings,
       shortLabel: lang === 'my' ? 'ဘိုကင်' : 'Orders',
       icon: <ClipboardList className="h-4.5 w-4.5" />,
+      badge: analytics.pendingCount > 0 ? analytics.pendingCount : undefined,
+    },
+    {
+      key: 'operations',
+      label: lang === 'my' ? 'Operations Live' : 'Operations Live',
+      shortLabel: lang === 'my' ? 'Live Ops' : 'Ops Live',
+      icon: <Navigation className="h-4.5 w-4.5" />,
+      badge: activeOpsCount > 0 ? activeOpsCount : undefined,
     },
     {
       key: 'seatSales',
@@ -412,6 +547,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       label: t.admin.tabFleet,
       shortLabel: lang === 'my' ? 'ကား' : 'Fleet',
       icon: <CarFront className="h-4.5 w-4.5" />,
+    },
+    {
+      key: 'drivers',
+      label: lang === 'my' ? 'ယာဉ်မောင်း' : 'Drivers',
+      shortLabel: lang === 'my' ? 'မောင်းသူ' : 'Drivers',
+      icon: <FileBadge2 className="h-4.5 w-4.5" />,
     },
     {
       key: 'erp',
@@ -653,19 +794,203 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Admin Section Buttons (Symmetric grid: 2-2-2-1 on mobile, 4+3 balanced rows on desktop) */}
+      {/* Customer Booking Notifications directly beneath the 4-card analytics row */}
+      <section
+        data-testid="admin-notifications-section"
+        aria-label={lang === 'my' ? 'ဖောက်သည် ဘိုကင် အကြောင်းကြားချက်များ' : 'Booking Notifications'}
+        className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.08)] overflow-hidden"
+      >
+        <div className="px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <span className="h-8 w-8 rounded-xl bg-[#FFCE00] text-[#1E2538] flex items-center justify-center shrink-0">
+              <Bell className="h-4 w-4" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-sm sm:text-base font-extrabold text-[#1E2538] dark:text-white">
+                  {lang === 'my' ? 'ဘိုကင် အကြောင်းကြားချက်များ' : 'Booking Notifications'}
+                </h2>
+                {unreadAdminNotifIds.length > 0 && (
+                  <span className="inline-flex items-center rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
+                    {unreadAdminNotifIds.length} {lang === 'my' ? 'အသစ်' : 'new'}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {lang === 'my'
+                  ? 'ဖောက်သည်များ ဘိုကင်တင်သည့်အခါ အချက်အလက်အကျဉ်းချုပ်ကို ဤနေရာတွင် ချက်ချင်းပြသပါမည်'
+                  : 'Instant brief summary whenever a customer submits a seat or charter booking'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {unreadAdminNotifIds.length > 0 && onMarkAllNotificationsRead && (
+              <button
+                type="button"
+                onClick={() => onMarkAllNotificationsRead(unreadAdminNotifIds)}
+                className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-3 text-xs font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer interactive-press"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                {lang === 'my' ? 'အားလုံးဖတ်ပြီး' : 'Mark all read'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setNotifsExpanded((v) => !v)}
+              aria-expanded={notifsExpanded}
+              className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              {notifsExpanded ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  <span>{lang === 'my' ? 'ခေါက်သိမ်း' : 'Hide'}</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  <span>
+                    {lang === 'my' ? 'ကြည့်ရန်' : 'Show'} ({notifications.length})
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {notifsExpanded && (
+          <>
+            {notifications.length === 0 ? (
+              <p className="px-5 py-4 text-xs text-slate-500 dark:text-slate-400">
+                {lang === 'my'
+                  ? 'ဖောက်သည် ဘိုကင်အသစ် အကြောင်းကြားချက် မရှိသေးပါ။'
+                  : 'No customer booking alerts yet.'}
+              </p>
+            ) : (
+              <>
+                <div className="max-h-[250px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                  {notifsPagination.items.map((notif) => {
+                    const matchedBooking = db.bookings.find((b) => b.id === notif.bookingId);
+                    const isPendingBooking = matchedBooking?.status === 'Pending';
+                    const timeText = new Date(notif.createdAt).toLocaleString([], {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    });
+                    return (
+                      <div
+                        key={notif.id}
+                        className={`px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                          notif.read
+                            ? 'bg-white dark:bg-slate-900'
+                            : 'bg-[#FFFDF2] dark:bg-yellow-950/20'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onMarkNotificationRead?.(notif.id);
+                            if (matchedBooking && onInspectBooking) {
+                              onInspectBooking(matchedBooking);
+                            } else {
+                              setSubTab('bookings');
+                            }
+                          }}
+                          className="flex-1 min-w-0 text-left space-y-0.5 cursor-pointer"
+                        >
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            {!notif.read && (
+                              <span
+                                aria-label="Unread"
+                                className="h-2 w-2 rounded-full bg-red-600 shrink-0"
+                              />
+                            )}
+                            <span className="font-mono text-xs font-extrabold text-red-600 dark:text-[#FFCE00]">
+                              {notif.referenceCode}
+                            </span>
+                            {matchedBooking && (
+                              <span
+                                className={`rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${STATUS_STYLES[matchedBooking.status]}`}
+                              >
+                                {matchedBooking.status}
+                              </span>
+                            )}
+                            <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                              {notif.bookingType === 'charter'
+                                ? t.admin.filterCharter
+                                : t.admin.filterSeat}
+                            </span>
+                            <span className="text-xs font-bold text-[#1E2538] dark:text-white truncate">
+                              {notif.passengerName}
+                            </span>
+                            <span className="text-[11px] font-mono font-extrabold text-[#1E2538] dark:text-[#FFCE00] tabular-nums">
+                              {formatMmk(Number(notif.totalFareMmk) || 0)}
+                            </span>
+                            <span className="text-[10px] text-slate-400 dark:text-slate-500 tabular-nums">
+                              {timeText}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                            {lang === 'my' ? notif.messageMy : notif.messageEn}
+                          </p>
+                        </button>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {matchedBooking &&
+                            isPendingBooking &&
+                            onApproveDispatchBooking && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onMarkNotificationRead?.(notif.id);
+                                  openDispatchModal(matchedBooking);
+                                }}
+                                className="min-h-[32px] inline-flex items-center gap-1 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] px-2.5 text-[11px] font-extrabold text-[#1E2538] cursor-pointer interactive-press whitespace-nowrap"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                {lang === 'my' ? 'အတည်ပြု / ပို့' : 'Confirm'}
+                              </button>
+                            )}
+
+                          {onDismissNotification && (
+                            <button
+                              type="button"
+                              onClick={() => onDismissNotification(notif.id)}
+                              aria-label={`Dismiss ${notif.referenceCode}`}
+                              className="h-7 w-7 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <TablePagination
+                  page={notifsPagination.page}
+                  totalPages={notifsPagination.totalPages}
+                  totalItems={notifsPagination.totalItems}
+                  startIndex={notifsPagination.startIndex}
+                  endIndex={notifsPagination.endIndex}
+                  pageSize={ADMIN_PAGE_SIZE}
+                  lang={lang}
+                  onPageChange={setNotifsPage}
+                />
+              </>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* Admin Section Buttons (Balanced 3x3 mobile/tablet, 9-up row on desktop) */}
       <nav
         aria-label="Admin navigation"
-        className="grid grid-cols-2 md:grid-cols-12 gap-2 p-2.5 sm:p-2 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-xs rounded-2xl"
+        className="grid grid-cols-3 lg:grid-cols-9 gap-2 p-2 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-xs rounded-2xl"
       >
-        {adminNavItems.map((item, idx) => {
+        {adminNavItems.map((item) => {
           const active = subTab === item.key;
-          const spanClass =
-            idx < 4
-              ? 'col-span-1 md:col-span-3'
-              : idx < 6
-                ? 'col-span-1 md:col-span-4'
-                : 'col-span-2 md:col-span-4';
           return (
             <button
               key={item.key}
@@ -673,7 +998,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               onClick={() => setSubTab(item.key)}
               aria-current={active ? 'page' : undefined}
               title={item.label}
-              className={`${spanClass} w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors cursor-pointer interactive-press border ${
+              className={`relative w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer interactive-press border ${
                 active
                   ? 'bg-[#FFCE00] border-[#E5B800] text-[#1E2538] shadow-xs'
                   : 'bg-[#F5F6FA] dark:bg-slate-800/80 border-slate-200/70 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-[#1E2538] dark:hover:text-white'
@@ -682,8 +1007,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">
                 {item.icon}
               </span>
-              <span className="sm:hidden truncate">{item.shortLabel}</span>
-              <span className="hidden sm:inline truncate">{item.label}</span>
+              <span className="truncate">{item.shortLabel}</span>
+              {item.badge ? (
+                <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-extrabold text-white tabular-nums">
+                  {item.badge}
+                </span>
+              ) : null}
             </button>
           );
         })}
@@ -698,7 +1027,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <input
                 type="search"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setBookingsPage(1);
+                }}
                 placeholder={t.common.search}
                 className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 pl-9 pr-3 text-sm focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
               />
@@ -707,7 +1039,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <select
                 aria-label="Filter booking type"
                 value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value as 'all' | BookingType)}
+                onChange={(e) => {
+                  setTypeFilter(e.target.value as 'all' | BookingType);
+                  setBookingsPage(1);
+                }}
                 className="flex-1 sm:flex-none min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold text-slate-900 dark:text-slate-100"
               >
                 <option value="all">{t.common.all}</option>
@@ -717,7 +1052,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <select
                 aria-label="Filter booking status"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as 'all' | BookingStatus)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as 'all' | BookingStatus);
+                  setBookingsPage(1);
+                }}
                 className="flex-1 sm:flex-none min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold text-slate-900 dark:text-slate-100"
               >
                 <option value="all">{t.common.all}</option>
@@ -751,7 +1089,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <>
                 {/* Mobile Zero-Overflow Vertical Booking Cards */}
                 <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredBookings.map((booking) => {
+                  {bookingsPagination.items.map((booking) => {
                     const veh = vehicleMap.get(booking.vehicleId);
                     const isPaid = booking.paymentStatus === 'paid';
                     const confirming = confirmingPayId === booking.id;
@@ -807,27 +1145,48 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           </p>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-0.5">
-                          {isPaid ? (
-                            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
-                              <BadgeCheck className="h-3.5 w-3.5" />
-                              {t.ticket.statusPaid}
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={confirming || booking.status === 'Cancelled'}
-                              onClick={() => void handleConfirmPaymentClick(booking)}
-                              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-[#FFCE00] hover:bg-yellow-300 disabled:opacity-45 px-2.5 text-[11px] font-extrabold text-[#1E2538] cursor-pointer whitespace-nowrap"
-                            >
-                              {confirming ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <CheckCircle2 className="h-3 w-3" />
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isPaid ? (
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                                <BadgeCheck className="h-3.5 w-3.5" />
+                                {t.ticket.statusPaid}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={confirming || booking.status === 'Cancelled'}
+                                onClick={() => void handleConfirmPaymentClick(booking)}
+                                className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-[#FFCE00] hover:bg-yellow-300 disabled:opacity-45 px-2.5 text-[11px] font-extrabold text-[#1E2538] cursor-pointer whitespace-nowrap"
+                              >
+                                {confirming ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="h-3 w-3" />
+                                )}
+                                {lang === 'my' ? 'ငွေအတည်ပြု' : 'Confirm Paid'}
+                              </button>
+                            )}
+
+                            {booking.status !== 'Cancelled' &&
+                              booking.status !== 'Completed' &&
+                              onApproveDispatchBooking && (
+                                <button
+                                  type="button"
+                                  onClick={() => openDispatchModal(booking)}
+                                  className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-[#1E2538] text-[#FFCE00] px-2.5 text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+                                >
+                                  <Send className="h-3 w-3" />
+                                  {booking.status === 'Pending'
+                                    ? lang === 'my'
+                                      ? 'အတည်ပြု/ပို့'
+                                      : 'Confirm & Dispatch'
+                                    : lang === 'my'
+                                      ? 'Driver ပို့'
+                                      : 'Dispatch'}
+                                </button>
                               )}
-                              {lang === 'my' ? 'ငွေအတည်ပြု' : 'Confirm Paid'}
-                            </button>
-                          )}
+                          </div>
 
                           <select
                             aria-label={`Mobile status for ${booking.referenceCode}`}
@@ -867,16 +1226,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       <th className="px-4 py-3">{t.ticket.seats}</th>
                       <th className="px-4 py-3 text-right">{t.ticket.total}</th>
                       <th className="px-4 py-3">
+                        {lang === 'my' ? 'ယာဉ်မောင်း / Dispatch' : 'Dispatch & Driver'}
+                      </th>
+                      <th className="px-4 py-3">
                         {lang === 'my' ? 'ငွေပေးချေမှု' : 'Payment'}
                       </th>
                       <th className="px-4 py-3">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {filteredBookings.map((booking) => {
+                    {bookingsPagination.items.map((booking) => {
                       const veh = vehicleMap.get(booking.vehicleId);
                       const isPaid = booking.paymentStatus === 'paid';
                       const confirming = confirmingPayId === booking.id;
+                      const ds = normalizeBookingDispatchStatus(booking);
                       return (
                         <tr key={booking.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                           <td className="px-4 py-3 whitespace-nowrap">
@@ -929,6 +1292,62 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             {formatMmk(booking.totalFareMmk)}
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              {booking.assignedDriverName ? (
+                                <div className="space-y-1">
+                                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[#1E2538] dark:text-slate-100">
+                                    <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+                                    {booking.assignedDriverName}
+                                  </span>
+                                  <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                    {ds.replace(/_/g, ' ')}
+                                  </span>
+                                  <DriverContactButtons
+                                    phone={booking.assignedDriverPhone}
+                                    viberNumber={booking.assignedDriverViber}
+                                    driverName={booking.assignedDriverName}
+                                    lang={lang}
+                                    compact
+                                  />
+                                </div>
+                              ) : (
+                                <span className="text-[11px] text-slate-400">
+                                  {booking.status === 'Pending'
+                                    ? lang === 'my'
+                                      ? 'အတည်ပြုရန် စောင့်ဆိုင်း'
+                                      : 'Awaiting Approval'
+                                    : lang === 'my'
+                                      ? 'Driver မသတ်မှတ်ရသေး'
+                                      : 'Unassigned'}
+                                </span>
+                              )}
+
+                              {booking.status !== 'Cancelled' &&
+                                booking.status !== 'Completed' &&
+                                onApproveDispatchBooking && (
+                                  <button
+                                    type="button"
+                                    data-testid={`dispatch-btn-${booking.referenceCode}`}
+                                    onClick={() => openDispatchModal(booking)}
+                                    className={`min-h-[30px] inline-flex items-center gap-1 rounded-lg px-2.5 text-[11px] font-extrabold cursor-pointer interactive-press whitespace-nowrap ${
+                                      booking.status === 'Pending'
+                                        ? 'bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538]'
+                                        : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#1E2538] dark:text-slate-100'
+                                    }`}
+                                  >
+                                    <Send className="h-3 w-3" />
+                                    {booking.status === 'Pending'
+                                      ? lang === 'my'
+                                        ? 'အတည်ပြု & Dispatch'
+                                        : 'Confirm & Dispatch'
+                                      : lang === 'my'
+                                        ? 'Driver ပြောင်း'
+                                        : 'Assign'}
+                                  </button>
+                                )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
                             {isPaid ? (
                               <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
                                 <BadgeCheck className="h-3.5 w-3.5" />
@@ -979,10 +1398,32 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </tbody>
                 </table>
                 </div>
+                <TablePagination
+                  page={bookingsPagination.page}
+                  totalPages={bookingsPagination.totalPages}
+                  totalItems={bookingsPagination.totalItems}
+                  startIndex={bookingsPagination.startIndex}
+                  endIndex={bookingsPagination.endIndex}
+                  pageSize={ADMIN_PAGE_SIZE}
+                  lang={lang}
+                  onPageChange={setBookingsPage}
+                />
               </>
             )}
           </div>
         </div>
+      )}
+
+      {subTab === 'operations' && (
+        <AdminOperationsPanel
+          bookings={db.bookings}
+          vehicles={db.vehicles}
+          drivers={drivers}
+          driverLocations={driverLocations}
+          lang={lang}
+          t={t}
+          onInspectBooking={onInspectBooking}
+        />
       )}
 
       {subTab === 'seatSales' && (
@@ -1021,6 +1462,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       {subTab === 'fleet' && (
         <AdminFleetPanel
           vehicles={db.vehicles}
+          drivers={drivers}
           trips={db.trips}
           bookings={db.bookings}
           lang={lang}
@@ -1028,6 +1470,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           onAddVehicle={onAddVehicle}
           onUpdateVehicle={onUpdateVehicle}
           onRequestDeleteVehicle={(v) => setVehicleToDelete(v)}
+        />
+      )}
+
+      {subTab === 'drivers' && onSaveDriver && onDeleteDriver && (
+        <AdminDriversPanel
+          drivers={drivers}
+          vehicles={db.vehicles}
+          currentAdminEmail={currentUser.email}
+          lang={lang}
+          t={t}
+          onSaveDriver={onSaveDriver}
+          onDeleteDriver={onDeleteDriver}
         />
       )}
 
@@ -1199,7 +1653,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
           <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {admins.map((admin) => {
+              {adminsPagination.items.map((admin) => {
                 const isPrimary = admin.email.toLowerCase() === PRIMARY_OWNER_EMAIL;
                 return (
                   <div
@@ -1245,6 +1699,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 );
               })}
             </div>
+            <TablePagination
+              page={adminsPagination.page}
+              totalPages={adminsPagination.totalPages}
+              totalItems={adminsPagination.totalItems}
+              startIndex={adminsPagination.startIndex}
+              endIndex={adminsPagination.endIndex}
+              pageSize={ADMIN_PAGE_SIZE}
+              lang={lang}
+              onPageChange={setAdminsPage}
+            />
           </div>
         </div>
       )}
@@ -1403,6 +1867,121 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         onAdminSellSeats={onAdminSellSeats}
         onAdminCreateCharter={onAdminCreateCharter}
       />
+
+      {/* Confirm & Dispatch Booking to Driver Modal */}
+      {dispatchBooking &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dispatch-modal-title"
+          >
+            <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131B2E] shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden animate-sheet-up sm:animate-panel-in pb-safe">
+              <div className="h-2 w-full bg-[#FFCE00]" />
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <h3
+                  id="dispatch-modal-title"
+                  className="font-display text-base font-extrabold text-[#1E2538] dark:text-white"
+                >
+                  {lang === 'my'
+                    ? 'ဘိုကင်အတည်ပြုပြီး Driver တာဝန်ပေးမည်'
+                    : 'Confirm Booking & Dispatch Driver'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setDispatchBooking(null)}
+                  aria-label={t.common.close}
+                  className="h-9 w-9 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <form onSubmit={(e) => void handleDispatchSubmit(e)} className="p-5 space-y-4">
+                <div className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/70 p-3.5 text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono font-extrabold text-red-600 dark:text-[#FFCE00]">
+                      {dispatchBooking.referenceCode}
+                    </span>
+                    <span className="font-bold text-[#1E2538] dark:text-white">
+                      {formatMmk(dispatchBooking.totalFareMmk)}
+                    </span>
+                  </div>
+                  <p className="font-bold text-[#1E2538] dark:text-white">
+                    {dispatchBooking.passengerName} · {dispatchBooking.passengerPhone}
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-300">
+                    {getRouteLabel(dispatchBooking.route, lang)} · {dispatchBooking.date}{' '}
+                    {formatTimeDisplay(dispatchBooking.time)}
+                  </p>
+                  <p className="text-slate-500 dark:text-slate-400">
+                    {dispatchBooking.pickupPoint} → {dispatchBooking.dropoffPoint}
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="dispatch-driver-select"
+                    className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    {lang === 'my'
+                      ? 'တာဝန်ပေးမည့် ယာဉ်မောင်း ရွေးချယ်ပါ'
+                      : 'Assign Driver Account'}
+                  </label>
+                  <select
+                    id="dispatch-driver-select"
+                    value={selectedDriverEmail}
+                    onChange={(e) => setSelectedDriverEmail(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 text-sm font-semibold focus:border-[#E5B800] focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/40"
+                  >
+                    <option value="">
+                      {(() => {
+                        const v = vehicleMap.get(dispatchBooking.vehicleId);
+                        return v?.driverName
+                          ? `${lang === 'my' ? 'ကားမူလယာဉ်မောင်း:' : 'Vehicle Driver:'} ${v.driverName}`
+                          : lang === 'my'
+                            ? 'Confirm သာလုပ်မည် (Driver မရွေးသေး)'
+                            : 'Confirm booking only (assign driver later)';
+                      })()}
+                    </option>
+                    {drivers
+                      .filter((d) => d.active)
+                      .map((dr) => (
+                        <option key={dr.email} value={dr.email.toLowerCase()}>
+                          {dr.fullName} ({dr.phone})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                {dispatchErr && (
+                  <p className="text-xs font-bold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 rounded-xl px-3 py-2">
+                    {dispatchErr}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={dispatching}
+                  data-testid="dispatch-confirm-submit"
+                  className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-60 text-[#1E2538] text-sm font-extrabold shadow-sm cursor-pointer interactive-press"
+                >
+                  {dispatching ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  {lang === 'my'
+                    ? 'အတည်ပြုပြီး Driver ထံ ပေးပို့မည်'
+                    : 'Confirm Booking & Send to Driver'}
+                </button>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

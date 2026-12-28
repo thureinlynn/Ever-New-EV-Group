@@ -34,9 +34,11 @@ import {
 } from '../utils/availability';
 import { getDefaultRoutePoints } from '../data/routesConfig';
 import { DEFAULT_PAYMENT_METHOD } from '../constants/payments';
+import { ADMIN_PAGE_SIZE, paginateItems } from '../utils/pagination';
 import { CarSeatIcon } from './CarSeatIcon';
 import { PaymentMethodSelector } from './PaymentMethodSelector';
 import { SeatMap } from './SeatMap';
+import { TablePagination } from './TablePagination';
 import type { AdminMutationResult } from './AdminFleetPanel';
 
 interface AdminSeatSalesPanelProps {
@@ -111,6 +113,7 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
 
   const [busyAction, setBusyAction] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [manifestPage, setManifestPage] = useState(1);
 
   useEffect(() => {
     if (initialTripId && sortedTrips.some((tr) => tr.id === initialTripId)) {
@@ -133,6 +136,7 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
     setSelectedAvailableIds([]);
     setInspectedSeatId(null);
     setFeedback(null);
+    setManifestPage(1);
     if (!activeTrip) return;
     setFrontPrice(activeTrip.pricing.front);
     setWindowPrice(activeTrip.pricing.window);
@@ -147,6 +151,11 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
     if (!activeTrip || !activeVehicle) return [];
     return getTripSeatManifest(activeTrip, activeVehicle.layout, bookings);
   }, [activeTrip, activeVehicle, bookings]);
+
+  const pagedManifest = useMemo(
+    () => paginateItems(manifest, manifestPage, ADMIN_PAGE_SIZE),
+    [manifest, manifestPage]
+  );
 
   const counts = useMemo(() => {
     if (!activeTrip || !activeVehicle) {
@@ -493,7 +502,7 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
               </div>
 
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {manifest.map((entry) => {
+                {pagedManifest.items.map((entry) => {
                   const isPaid = entry.booking?.paymentStatus === 'paid';
                   return (
                     <div
@@ -633,6 +642,16 @@ export const AdminSeatSalesPanel: React.FC<AdminSeatSalesPanelProps> = ({
                   );
                 })}
               </div>
+              <TablePagination
+                page={pagedManifest.page}
+                totalPages={pagedManifest.totalPages}
+                totalItems={pagedManifest.totalItems}
+                startIndex={pagedManifest.startIndex}
+                endIndex={pagedManifest.endIndex}
+                pageSize={ADMIN_PAGE_SIZE}
+                lang={lang}
+                onPageChange={setManifestPage}
+              />
             </div>
           </div>
 

@@ -53,6 +53,7 @@ import {
 import { REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
 import { DEFAULT_PAYMENT_METHOD } from '../constants/payments';
 import { CorridorMapHero } from './CorridorMapHero';
+import { DriverContactButtons } from './DriverContactButtons';
 import { PaymentMethodSelector } from './PaymentMethodSelector';
 import { VehicleCardImage } from './VehicleCardImage';
 
@@ -649,19 +650,30 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                     </div>
                   )}
 
-                  {/* Driver info */}
-                  <div className="text-xs text-slate-600 dark:text-slate-300 flex items-center justify-between gap-2">
+                  {/* Driver info + direct Call / Viber */}
+                  <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-slate-400 dark:text-slate-500">{t.common.driver}</span>
-                    <span className="font-semibold text-[#1E2538] dark:text-white inline-flex items-center gap-1 truncate">
-                      {vehicle.driverName}
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="font-semibold text-[#1E2538] dark:text-white inline-flex items-center gap-1 truncate">
+                        {vehicle.assignedDriverName || vehicle.driverName}
+                        {vehicle.driverPhone && (
+                          <>
+                            {' · '}
+                            <Phone className="h-3 w-3 text-slate-400" />
+                            <span className="tabular-nums">{vehicle.driverPhone}</span>
+                          </>
+                        )}
+                      </span>
                       {vehicle.driverPhone && (
-                        <>
-                          {' · '}
-                          <Phone className="h-3 w-3 text-slate-400" />
-                          <span className="tabular-nums">{vehicle.driverPhone}</span>
-                        </>
+                        <DriverContactButtons
+                          compact
+                          phone={vehicle.driverPhone}
+                          viberNumber={vehicle.driverViber}
+                          driverName={vehicle.assignedDriverName || vehicle.driverName}
+                          lang={lang}
+                        />
                       )}
-                    </span>
+                    </div>
                   </div>
                 </div>
 

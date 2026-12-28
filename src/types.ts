@@ -53,11 +53,67 @@ export type BookingStatus =
   | 'Completed'
   | 'Cancelled';
 
+export type DispatchStatus =
+  | 'unassigned'
+  | 'assigned'
+  | 'en_route_pickup'
+  | 'picked_up'
+  | 'completed';
+
+export type DriverSource = 'custom' | 'account';
+
 export type PaymentMethod = 'KBZPay' | 'WavePay' | 'AYA Pay' | 'Cash';
 
 export type PaymentStatus = 'unpaid' | 'paid';
 
-export type UserRole = 'user' | 'admin' | 'owner';
+export type UserRole = 'user' | 'admin' | 'owner' | 'driver';
+
+export interface EmergencyContact {
+  name: string;
+  relation: string;
+  phone: string;
+}
+
+export interface DriverProfile {
+  id: string; // Lowercase email doc id in Firestore `drivers/{email}`
+  authUid: string;
+  email: string;
+  role: 'driver';
+  fullName: string;
+  photoUrl?: string;
+  nrc: string;
+  licenseNumber: string;
+  licenseExpiryDate: string; // YYYY-MM-DD
+  phone: string;
+  viberNumber: string;
+  address: string;
+  notes?: string;
+  emergencyContacts: EmergencyContact[];
+  active: boolean;
+  hireDate?: string;
+  bloodGroup?: string;
+  languageShiftNotes?: string;
+  bankPayoutRef?: string;
+  assignedVehicleId?: string;
+  addedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DriverLiveLocation {
+  driverId: string; // Keyed by authUid (or driver id in offline mode)
+  driverEmail: string;
+  driverName: string;
+  vehicleId?: string;
+  plateNumber?: string;
+  bookingId?: string;
+  dispatchStatus?: DispatchStatus;
+  lat: number;
+  lng: number;
+  heading?: number | null;
+  speed?: number | null;
+  updatedAt: string;
+}
 
 export interface SeatDefinition {
   id: string;
@@ -93,6 +149,11 @@ export interface Vehicle {
   features: string[];
   driverName: string;
   driverPhone: string;
+  driverViber?: string;
+  driverSource?: DriverSource;
+  assignedDriverId?: string;
+  assignedDriverEmail?: string;
+  assignedDriverName?: string;
   active: boolean;
   activeSlots?: CarConflictSlot[];
 }
@@ -142,6 +203,17 @@ export interface Booking {
   paidConfirmedBy?: string;
   totalFareMmk: number;
   status: BookingStatus;
+  dispatchStatus?: DispatchStatus;
+  assignedDriverId?: string;
+  assignedDriverEmail?: string;
+  assignedDriverName?: string;
+  assignedDriverPhone?: string;
+  assignedDriverViber?: string;
+  assignedAt?: string;
+  approvedAt?: string;
+  acceptedAt?: string;
+  pickedUpAt?: string;
+  completedAt?: string;
   userId?: string;
   userEmail?: string;
   createdAt: string;
@@ -266,3 +338,36 @@ export interface ErpSummary {
   cancelledCount: number;
 }
 
+export type NotificationAudience = 'user' | 'admin' | 'driver';
+
+export type NotificationKind =
+  | 'booking_created'
+  | 'booking_confirmed'
+  | 'booking_cancelled'
+  | 'payment_confirmed'
+  | 'driver_assigned';
+
+export interface AppNotification {
+  id: string;
+  audience: NotificationAudience;
+  kind: NotificationKind;
+  bookingId: string;
+  referenceCode: string;
+  bookingType: BookingType;
+  route: RouteId;
+  date: string;
+  time: string;
+  passengerName: string;
+  passengerPhone?: string;
+  seatLabel?: string;
+  totalFareMmk: number;
+  titleEn: string;
+  titleMy: string;
+  messageEn: string;
+  messageMy: string;
+  targetUserId?: string;
+  targetUserEmail?: string;
+  actorUid?: string;
+  read: boolean;
+  createdAt: string;
+}

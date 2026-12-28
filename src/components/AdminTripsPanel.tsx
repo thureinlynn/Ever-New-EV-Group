@@ -37,6 +37,8 @@ import {
   buildFleetDailyAllocation,
   formatScheduleConflictMessage,
 } from '../utils/dispatchOverview';
+import { ADMIN_PAGE_SIZE, paginateItems } from '../utils/pagination';
+import { TablePagination } from './TablePagination';
 import type { AdminMutationResult } from './AdminFleetPanel';
 
 interface AdminTripsPanelProps {
@@ -80,6 +82,8 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
   const [publishing, setPublishing] = useState(false);
   const [releasingTripId, setReleasingTripId] = useState<string | null>(null);
   const [tripError, setTripError] = useState('');
+  const [allocPage, setAllocPage] = useState(1);
+  const [tripsPage, setTripsPage] = useState(1);
 
   const routeValidation = useMemo(
     () => validateCityPair(originCityId, destinationCityId),
@@ -142,6 +146,16 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
         `${a.date} ${a.departureTime}`.localeCompare(`${b.date} ${b.departureTime}`)
       ),
     [trips]
+  );
+
+  const pagedAllocations = useMemo(
+    () => paginateItems(dailyAllocations, allocPage, ADMIN_PAGE_SIZE),
+    [dailyAllocations, allocPage]
+  );
+
+  const pagedTrips = useMemo(
+    () => paginateItems(sortedTrips, tripsPage, ADMIN_PAGE_SIZE),
+    [sortedTrips, tripsPage]
   );
 
   const handlePublish = async (e: React.FormEvent) => {
@@ -211,7 +225,10 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setDate(todayStr)}
+              onClick={() => {
+                setDate(todayStr);
+                setAllocPage(1);
+              }}
               className={`min-h-[34px] rounded-xl px-3 text-xs font-extrabold cursor-pointer transition-colors ${
                 date === todayStr
                   ? 'bg-[#FFCE00] text-[#1E2538]'
@@ -222,7 +239,10 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setDate(tomorrowStr)}
+              onClick={() => {
+                setDate(tomorrowStr);
+                setAllocPage(1);
+              }}
               className={`min-h-[34px] rounded-xl px-3 text-xs font-extrabold cursor-pointer transition-colors ${
                 date === tomorrowStr
                   ? 'bg-[#FFCE00] text-[#1E2538]'
@@ -237,7 +257,10 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
                 aria-label={lang === 'my' ? 'ရက်စွဲရွေးရန်' : 'Allocation date'}
                 type="date"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  setAllocPage(1);
+                }}
                 className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none tabular-nums"
               />
             </div>
@@ -281,7 +304,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
 
         {/* Per-Vehicle Daily Allocation Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {dailyAllocations.map((alloc) => {
+          {pagedAllocations.items.map((alloc) => {
             const isSelectedCar = alloc.vehicle.id === effectiveVehicleId;
             return (
               <div
@@ -437,6 +460,18 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
             );
           })}
         </div>
+
+        <TablePagination
+          page={pagedAllocations.page}
+          totalPages={pagedAllocations.totalPages}
+          totalItems={pagedAllocations.totalItems}
+          startIndex={pagedAllocations.startIndex}
+          endIndex={pagedAllocations.endIndex}
+          pageSize={ADMIN_PAGE_SIZE}
+          lang={lang}
+          onPageChange={setAllocPage}
+          className="-mx-4 sm:-mx-5 -mb-4 sm:-mb-5 rounded-b-3xl"
+        />
       </section>
 
       <form
@@ -644,7 +679,7 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {sortedTrips.map((trip) => {
+              {pagedTrips.items.map((trip) => {
                 const veh = vehicles.find((v) => v.id === trip.vehicleId);
                 const counts = veh
                   ? getTripSeatCounts(trip, veh.layout, bookings)
@@ -700,6 +735,16 @@ export const AdminTripsPanel: React.FC<AdminTripsPanelProps> = ({
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagedTrips.page}
+          totalPages={pagedTrips.totalPages}
+          totalItems={pagedTrips.totalItems}
+          startIndex={pagedTrips.startIndex}
+          endIndex={pagedTrips.endIndex}
+          pageSize={ADMIN_PAGE_SIZE}
+          lang={lang}
+          onPageChange={setTripsPage}
+        />
       </div>
     </div>
   );

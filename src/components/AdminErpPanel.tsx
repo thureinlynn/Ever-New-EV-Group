@@ -44,6 +44,8 @@ import {
   PAYMENT_METHODS,
   transactionsToCsv,
 } from '../utils/erp';
+import { ADMIN_PAGE_SIZE, paginateItems } from '../utils/pagination';
+import { TablePagination } from './TablePagination';
 import type { AdminMutationResult } from './AdminFleetPanel';
 
 type ErpSection = 'ledger' | 'expenses' | 'settlement';
@@ -100,11 +102,14 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
   const [customTo, setCustomTo] = useState(today);
   const [section, setSection] = useState<ErpSection>('ledger');
 
-  // Ledger filters
+  // Ledger filters & pagination (20 rows/page)
   const [ledgerSearch, setLedgerSearch] = useState('');
   const [payStatusFilter, setPayStatusFilter] = useState<'all' | 'paid' | 'unpaid'>('all');
   const [payMethodFilter, setPayMethodFilter] = useState<'all' | PaymentMethod>('all');
   const [confirmingPayId, setConfirmingPayId] = useState<string | null>(null);
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [expensesPage, setExpensesPage] = useState(1);
+  const [settlementPage, setSettlementPage] = useState(1);
 
   // Add Expense form
   const [expDate, setExpDate] = useState(today);
@@ -181,6 +186,21 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [periodBookings, ledgerSearch, payStatusFilter, payMethodFilter, vehicleMap]);
+
+  const ledgerPagination = useMemo(
+    () => paginateItems(ledgerRows, ledgerPage, ADMIN_PAGE_SIZE),
+    [ledgerRows, ledgerPage]
+  );
+
+  const expensesPagination = useMemo(
+    () => paginateItems(periodExpenses, expensesPage, ADMIN_PAGE_SIZE),
+    [periodExpenses, expensesPage]
+  );
+
+  const settlementPagination = useMemo(
+    () => paginateItems(settlements, settlementPage, ADMIN_PAGE_SIZE),
+    [settlements, settlementPage]
+  );
 
   const maxMethodGross = useMemo(
     () => Math.max(1, ...paymentBreakdown.map((p) => p.grossMmk)),
@@ -308,7 +328,12 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
             <button
               key={key}
               type="button"
-              onClick={() => setPeriod(key)}
+              onClick={() => {
+                setPeriod(key);
+                setLedgerPage(1);
+                setExpensesPage(1);
+                setSettlementPage(1);
+              }}
               className={`min-h-[34px] rounded-xl px-3 text-xs font-bold cursor-pointer interactive-press ${
                 period === key
                   ? 'bg-[#FFCE00] text-[#1E2538] shadow-xs'
@@ -515,7 +540,10 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
               <input
                 type="search"
                 value={ledgerSearch}
-                onChange={(e) => setLedgerSearch(e.target.value)}
+                onChange={(e) => {
+                  setLedgerSearch(e.target.value);
+                  setLedgerPage(1);
+                }}
                 placeholder={lang === 'my' ? 'ဘိုကင်ကုဒ်၊ အမည်၊ ကားနံပါတ် ရှာရန်...' : 'Search ref, customer, phone, plate...'}
                 className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 text-xs sm:text-sm text-slate-900 dark:text-slate-100"
               />
@@ -523,7 +551,10 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
             <div className="flex items-center gap-2">
               <select
                 value={payStatusFilter}
-                onChange={(e) => setPayStatusFilter(e.target.value as 'all' | 'paid' | 'unpaid')}
+                onChange={(e) => {
+                  setPayStatusFilter(e.target.value as 'all' | 'paid' | 'unpaid');
+                  setLedgerPage(1);
+                }}
                 aria-label="Payment status filter"
                 className="flex-1 sm:flex-none min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold text-slate-900 dark:text-slate-100"
               >
@@ -533,7 +564,10 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
               </select>
               <select
                 value={payMethodFilter}
-                onChange={(e) => setPayMethodFilter(e.target.value as 'all' | PaymentMethod)}
+                onChange={(e) => {
+                  setPayMethodFilter(e.target.value as 'all' | PaymentMethod);
+                  setLedgerPage(1);
+                }}
                 aria-label="Payment method filter"
                 className="flex-1 sm:flex-none min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold text-slate-900 dark:text-slate-100"
               >
@@ -556,7 +590,7 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
               <>
                 {/* Mobile Zero-Overflow Stacked Cards */}
                 <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                  {ledgerRows.map((b) => {
+                  {ledgerPagination.items.map((b) => {
                     const veh = vehicleMap.get(b.vehicleId);
                     const isPaid = b.paymentStatus === 'paid';
                     const busy = confirmingPayId === b.id;
@@ -634,7 +668,7 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {ledgerRows.map((b) => {
+                      {ledgerPagination.items.map((b) => {
                         const veh = vehicleMap.get(b.vehicleId);
                         const isPaid = b.paymentStatus === 'paid';
                         const busy = confirmingPayId === b.id;
@@ -698,6 +732,16 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  page={ledgerPagination.page}
+                  totalPages={ledgerPagination.totalPages}
+                  totalItems={ledgerPagination.totalItems}
+                  startIndex={ledgerPagination.startIndex}
+                  endIndex={ledgerPagination.endIndex}
+                  pageSize={ADMIN_PAGE_SIZE}
+                  lang={lang}
+                  onPageChange={setLedgerPage}
+                />
               </>
             )}
           </div>
@@ -797,7 +841,7 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
               </p>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {periodExpenses.map((exp) => {
+                {expensesPagination.items.map((exp) => {
                   const veh = exp.vehicleId ? vehicleMap.get(exp.vehicleId) : undefined;
                   return (
                     <div
@@ -839,14 +883,25 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
                 })}
               </div>
             )}
+            <TablePagination
+              page={expensesPagination.page}
+              totalPages={expensesPagination.totalPages}
+              totalItems={expensesPagination.totalItems}
+              startIndex={expensesPagination.startIndex}
+              endIndex={expensesPagination.endIndex}
+              pageSize={ADMIN_PAGE_SIZE}
+              lang={lang}
+              onPageChange={setExpensesPage}
+            />
           </div>
         </div>
       )}
 
       {/* SECTION 3: Vehicle & Driver Settlement Summary */}
       {section === 'settlement' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {settlements.map((row) => (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {settlementPagination.items.map((row) => (
             <div
               key={row.vehicleId}
               className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 space-y-3"
@@ -901,7 +956,21 @@ export const AdminErpPanel: React.FC<AdminErpPanelProps> = ({
                 </div>
               </div>
             </div>
-          ))}
+            ))}
+          </div>
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+            <TablePagination
+              page={settlementPagination.page}
+              totalPages={settlementPagination.totalPages}
+              totalItems={settlementPagination.totalItems}
+              startIndex={settlementPagination.startIndex}
+              endIndex={settlementPagination.endIndex}
+              pageSize={ADMIN_PAGE_SIZE}
+              lang={lang}
+              onPageChange={setSettlementPage}
+              className="border-t-0"
+            />
+          </div>
         </div>
       )}
     </div>

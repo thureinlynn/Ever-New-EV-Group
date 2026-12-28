@@ -9,9 +9,13 @@ import {
 import type {
   AdminAccount,
   AppDatabase,
+  AppNotification,
   AppTab,
   Booking,
   BookingStatus,
+  DispatchStatus,
+  DriverLiveLocation,
+  DriverProfile,
   ExpenseEntry,
   Language,
   PaymentMethod,
@@ -51,6 +55,25 @@ import {
   validateStaffAccountInput,
 } from './utils/staffValidation';
 import { resolveIsAdminUser, sanitizeInitialSession } from './utils/authSafety';
+import {
+  findDriverForUser,
+  isDriverRoleUser,
+  resolveAppShellMode,
+  validateDriverInput,
+} from './utils/driverProfile';
+import {
+  applyDispatchTransition,
+  isBookingAssignedToDriver,
+  resolveAssignedDriverSnapshot,
+} from './utils/dispatchLifecycle';
+import {
+  buildAdminBookingNotification,
+  buildDriverDispatchNotification,
+  buildUserBookingNotification,
+  mergeAdminNotifications,
+  mergeDriverNotifications,
+  mergeUserNotifications,
+} from './utils/notifications';
 import { resolveRouteConfig } from './data/routesConfig';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -79,6 +102,9 @@ const ProfileView = lazy(() =>
 );
 const AdminDashboardView = lazy(() =>
   import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+);
+const DriverDashboardView = lazy(() =>
+  import('./components/DriverDashboardView').then((m) => ({ default: m.DriverDashboardView }))
 );
 const TicketModal = lazy(() =>
   import('./components/TicketModal').then((m) => ({ default: m.TicketModal }))
@@ -120,9 +146,24 @@ export default function App() {
   const [admins, setAdmins] = useState<AdminAccount[]>(() =>
     appRepository.loadAdmins()
   );
+  const [drivers, setDrivers] = useState<DriverProfile[]>(() =>
+    appRepository.loadDrivers()
+  );
+  const [driverLocations, setDriverLocations] = useState<DriverLiveLocation[]>(() =>
+    appRepository.loadDriverLocations()
+  );
   const [cloudAdminsSynced, setCloudAdminsSynced] = useState(false);
   const [expenses, setExpenses] = useState<ExpenseEntry[]>(() =>
     appRepository.loadExpenses()
+  );
+  const [explicitNotifications, setExplicitNotifications] = useState<AppNotification[]>(() =>
+    appRepository.loadNotifications()
+  );
+  const [notifReadIds, setNotifReadIds] = useState<string[]>(() =>
+    appRepository.loadNotificationReadIds()
+  );
+  const [notifDismissedIds, setNotifDismissedIds] = useState<string[]>(() =>
+    appRepository.loadNotificationDismissedIds()
   );
 
   // Cloud sync state & refs
@@ -190,6 +231,32 @@ export default function App() {
     [currentUser, admins, cloudAdminsSynced]
   );
 
+  const isDriverUser = useMemo(
+    () =>
+      isDriverRoleUser({
+        currentUser,
+        drivers,
+        isAdmin: isAdminUser,
+      }),
+    [currentUser, drivers, isAdminUser]
+  );
+
+  const currentDriverProfile = useMemo(
+    () => (isDriverUser ? findDriverForUser(currentUser, drivers) : null),
+    [isDriverUser, currentUser, drivers]
+  );
+
+  const appShellMode = useMemo(
+    () =>
+      resolveAppShellMode({
+        currentUser,
+        isAdmin: isAdminUser,
+        isDriver: isDriverUser,
+        adminOpen,
+      }),
+    [currentUser, isAdminUser, isDriverUser, adminOpen]
+  );
+
   useEffect(() => {
     document.documentElement.lang = lang;
     appRepository.saveLanguage(lang);
@@ -217,9 +284,38 @@ export default function App() {
   }, [admins]);
 
   useEffect(() => {
+    const id = window.setTimeout(() => appRepository.saveDrivers(drivers), 350);
+    return () => window.clearTimeout(id);
+  }, [drivers]);
+
+  useEffect(() => {
+    const id = window.setTimeout(
+      () => appRepository.saveDriverLocations(driverLocations),
+      350
+    );
+    return () => window.clearTimeout(id);
+  }, [driverLocations]);
+
+  useEffect(() => {
     const id = window.setTimeout(() => appRepository.saveExpenses(expenses), 350);
     return () => window.clearTimeout(id);
   }, [expenses]);
+
+  useEffect(() => {
+    const id = window.setTimeout(
+      () => appRepository.saveNotifications(explicitNotifications),
+      250
+    );
+    return () => window.clearTimeout(id);
+  }, [explicitNotifications]);
+
+  useEffect(() => {
+    appRepository.saveNotificationReadIds(notifReadIds);
+  }, [notifReadIds]);
+
+  useEffect(() => {
+    appRepository.saveNotificationDismissedIds(notifDismissedIds);
+  }, [notifDismissedIds]);
 
   useEffect(() => {
     setHeaderAvatarFailed(false);
@@ -309,7 +405,7 @@ export default function App() {
     };
   }, []);
 
-  // Real-time user & admin bookings + admin list sync
+  // Real-time role-scoped Firestore subscriptions (Admin / Driver / Customer)
   useEffect(() => {
     if (!cloudRepository.isEnabled() || !currentUser || currentUser.provider === 'demo') {
       return;
@@ -342,9 +438,101 @@ export default function App() {
         (err) => setCloudSyncError(err.message)
       );
 
+      const unsubDrivers = cloudRepository.subscribeDrivers((cloudDrivers) => {
+        setDrivers(cloudDrivers);
+      });
+
+      const unsubLocations = cloudRepository.subscribeActiveDriverLocations((cloudLocs) => {
+        setDriverLocations(cloudLocs);
+      });
+
+      const unsubAdminNotifs = cloudRepository.subscribeAdminNotifications((cloudNotifs) => {
+        setExplicitNotifications((prev) => {
+          const map = new Map(prev.map((n) => [n.id, n]));
+          for (const n of cloudNotifs) map.set(n.id, n);
+          return Array.from(map.values())
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .slice(0, 200);
+        });
+      });
+
+      const unsubMyNotifs = cloudRepository.subscribeUserNotifications(
+        currentUser.uid,
+        (cloudNotifs) => {
+          setExplicitNotifications((prev) => {
+            const map = new Map(prev.map((n) => [n.id, n]));
+            for (const n of cloudNotifs) map.set(n.id, n);
+            return Array.from(map.values())
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+              .slice(0, 200);
+          });
+        }
+      );
+
       return () => {
         unsubBookings();
         unsubAdmins();
+        unsubDrivers();
+        unsubLocations();
+        unsubAdminNotifs();
+        unsubMyNotifs();
+      };
+    }
+
+    if (currentUser.role === 'driver' || isDriverUser) {
+      const unsubMyDriverProfile = cloudRepository.subscribeMyDriverProfile(
+        currentUser.email,
+        (driverDoc) => {
+          if (!driverDoc) return;
+          setDrivers((prev) => {
+            const emailLower = driverDoc.email.toLowerCase();
+            return [driverDoc, ...prev.filter((d) => d.email.toLowerCase() !== emailLower)];
+          });
+        }
+      );
+
+      const unsubDriverBookings = cloudRepository.subscribeDriverBookings(
+        currentUser.uid,
+        currentUser.email,
+        (assignedBookings) => {
+          setDb((prev) => ({
+            ...prev,
+            bookings: assignedBookings,
+            updatedAt: new Date().toISOString(),
+          }));
+        }
+      );
+
+      const unsubDriverNotifs = cloudRepository.subscribeDriverNotifications(
+        currentUser.uid,
+        currentUser.email,
+        (cloudNotifs) => {
+          setExplicitNotifications((prev) => {
+            const map = new Map(prev.map((n) => [n.id, n]));
+            for (const n of cloudNotifs) map.set(n.id, n);
+            return Array.from(map.values())
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+              .slice(0, 200);
+          });
+        }
+      );
+
+      const unsubOwnLocation = cloudRepository.subscribeDriverLocation(
+        currentUser.uid,
+        (loc) => {
+          if (!loc) return;
+          setDriverLocations((prev) => [
+            loc,
+            ...prev.filter((item) => item.driverId !== loc.driverId),
+          ]);
+        }
+      );
+
+      return () => {
+        unsubMyDriverProfile();
+        unsubDriverBookings();
+        unsubDriverNotifs();
+        unsubOwnLocation();
       };
     }
 
@@ -364,10 +552,31 @@ export default function App() {
       }
     );
 
+    const unsubUserNotifs = cloudRepository.subscribeUserNotifications(
+      currentUser.uid,
+      (cloudNotifs) => {
+        setExplicitNotifications((prev) => {
+          const map = new Map(prev.map((n) => [n.id, n]));
+          for (const n of cloudNotifs) map.set(n.id, n);
+          return Array.from(map.values())
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .slice(0, 200);
+        });
+      }
+    );
+
     return () => {
       unsubMyBookings();
+      unsubUserNotifs();
     };
-  }, [currentUser?.uid, currentUser?.email, currentUser?.role, currentUser?.provider, isAdminUser]);
+  }, [
+    currentUser?.uid,
+    currentUser?.email,
+    currentUser?.role,
+    currentUser?.provider,
+    isAdminUser,
+    isDriverUser,
+  ]);
 
   const handleInstallAction = async () => {
     if (isInstallable) {
@@ -427,15 +636,23 @@ export default function App() {
     }
     const { password: _pw, ...profile } = found;
     const matchedAdmin = admins.find((a) => a.active && a.email.toLowerCase() === cleanEmail);
+    const matchedDriver = drivers.find((d) => d.active && d.email.toLowerCase() === cleanEmail);
     const role: UserProfile['role'] =
       cleanEmail === PRIMARY_OWNER_EMAIL
         ? 'owner'
         : matchedAdmin
           ? matchedAdmin.role
-          : 'user';
-    const synced = { ...profile, role };
+          : matchedDriver
+            ? 'driver'
+            : 'user';
+    const synced = {
+      ...profile,
+      uid: matchedDriver?.authUid || profile.uid,
+      role,
+    };
     appRepository.saveUserSession(synced);
     setCurrentUser(synced);
+    setAdminOpen(false);
     setAuthPromptMessage('');
     return { ok: true };
   };
@@ -468,14 +685,17 @@ export default function App() {
 
     const now = new Date().toISOString();
     const matchedAdmin = admins.find((a) => a.active && a.email.toLowerCase() === cleanEmail);
+    const matchedDriver = drivers.find((d) => d.active && d.email.toLowerCase() === cleanEmail);
     const role: UserProfile['role'] =
       cleanEmail === PRIMARY_OWNER_EMAIL
         ? 'owner'
         : matchedAdmin
           ? matchedAdmin.role
-          : 'user';
+          : matchedDriver
+            ? 'driver'
+            : 'user';
     const profile: UserProfile = {
-      uid: `usr-${Date.now()}`,
+      uid: matchedDriver?.authUid || `usr-${Date.now()}`,
       email: cleanEmail,
       displayName: displayName.trim() || cleanEmail.split('@')[0],
       photoUrl: DEFAULT_USER_AVATAR_URL,
@@ -665,6 +885,52 @@ export default function App() {
     );
   };
 
+  // --- Notification helpers ---
+
+  const pushNotification = (notif: AppNotification) => {
+    setExplicitNotifications((prev) => [
+      notif,
+      ...prev.filter((item) => item.id !== notif.id),
+    ]);
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      void cloudRepository.saveNotification(notif);
+    }
+  };
+
+  const handleMarkNotificationRead = (notifId: string) => {
+    setNotifReadIds((prev) => (prev.includes(notifId) ? prev : [...prev, notifId]));
+    setExplicitNotifications((prev) =>
+      prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
+    );
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      void cloudRepository.markNotificationRead(notifId, true);
+    }
+  };
+
+  const handleMarkAllNotificationsRead = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    setNotifReadIds((prev) => Array.from(new Set([...prev, ...ids])));
+    setExplicitNotifications((prev) =>
+      prev.map((n) => (idSet.has(n.id) ? { ...n, read: true } : n))
+    );
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      for (const id of ids.slice(0, 30)) {
+        void cloudRepository.markNotificationRead(id, true);
+      }
+    }
+  };
+
+  const handleDismissNotification = (notifId: string) => {
+    setNotifDismissedIds((prev) =>
+      prev.includes(notifId) ? prev : [...prev, notifId]
+    );
+    setExplicitNotifications((prev) => prev.filter((n) => n.id !== notifId));
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      void cloudRepository.deleteNotification(notifId);
+    }
+  };
+
   // --- Booking handlers (awaited atomic transactions on Firestore Spark) ---
 
   const handleConfirmSeatBooking = async (payload: {
@@ -739,7 +1005,8 @@ export default function App() {
       paymentNote: payload.paymentNote.trim() || undefined,
       paymentStatus: 'unpaid',
       totalFareMmk: totalFare,
-      status: 'Confirmed',
+      status: 'Pending',
+      dispatchStatus: 'unassigned',
       userId: currentUser.uid,
       userEmail: currentUser.email,
       createdAt: new Date().toISOString(),
@@ -774,6 +1041,9 @@ export default function App() {
 
     setSelectedTripId(null);
     setTicketModalState({ booking, mode: 'confirmed' });
+    pushNotification(
+      buildAdminBookingNotification(booking, vehicle, currentUser.uid, booking.createdAt)
+    );
     return { ok: true };
   };
 
@@ -842,7 +1112,8 @@ export default function App() {
       paymentNote: payload.paymentNote.trim() || undefined,
       paymentStatus: 'unpaid',
       totalFareMmk: payload.vehicle.charterPriceMmk,
-      status: 'Confirmed',
+      status: 'Pending',
+      dispatchStatus: 'unassigned',
       userId: currentUser.uid,
       userEmail: currentUser.email,
       createdAt: new Date().toISOString(),
@@ -884,6 +1155,14 @@ export default function App() {
     }));
 
     setTicketModalState({ booking, mode: 'confirmed' });
+    pushNotification(
+      buildAdminBookingNotification(
+        booking,
+        payload.vehicle,
+        currentUser.uid,
+        booking.createdAt
+      )
+    );
     return { ok: true };
   };
 
@@ -945,6 +1224,21 @@ export default function App() {
         return { ok: false, error: msg };
       }
     }
+    if (
+      (status === 'Confirmed' || status === 'Cancelled') &&
+      booking.userId &&
+      booking.userId !== 'counter-walkin'
+    ) {
+      const veh = db.vehicles.find((v) => v.id === booking.vehicleId);
+      pushNotification(
+        buildUserBookingNotification(
+          { ...booking, status },
+          status === 'Cancelled' ? 'booking_cancelled' : 'booking_confirmed',
+          veh,
+          currentUser?.uid
+        )
+      );
+    }
     return { ok: true };
   };
 
@@ -995,7 +1289,55 @@ export default function App() {
         return { ok: false, error: msg };
       }
     }
+    if (booking.userId && booking.userId !== 'counter-walkin') {
+      const veh = db.vehicles.find((v) => v.id === booking.vehicleId);
+      pushNotification(
+        buildUserBookingNotification(
+          { ...booking, status: optimisticStatus, paymentStatus: 'paid' },
+          'payment_confirmed',
+          veh,
+          currentUser?.uid
+        )
+      );
+    }
     return { ok: true };
+  };
+
+  const syncDriversForVehicleLink = async (vehicle: Vehicle) => {
+    const targetEmail =
+      vehicle.driverSource === 'account'
+        ? vehicle.assignedDriverEmail?.trim().toLowerCase()
+        : undefined;
+    const targetId =
+      vehicle.driverSource === 'account' ? vehicle.assignedDriverId : undefined;
+    const isCloudActive = cloudRepository.isEnabled() && currentUser?.provider !== 'demo';
+    const modifiedDrivers: DriverProfile[] = [];
+
+    setDrivers((prev) =>
+      prev.map((d) => {
+        const matchesTarget =
+          vehicle.driverSource === 'account' &&
+          ((targetEmail && d.email.toLowerCase() === targetEmail) ||
+            (targetId && (d.authUid === targetId || d.id === targetId)));
+        if (matchesTarget && d.assignedVehicleId !== vehicle.id) {
+          const next = { ...d, assignedVehicleId: vehicle.id, updatedAt: new Date().toISOString() };
+          modifiedDrivers.push(next);
+          return next;
+        }
+        if (!matchesTarget && d.assignedVehicleId === vehicle.id) {
+          const next = { ...d, assignedVehicleId: undefined, updatedAt: new Date().toISOString() };
+          modifiedDrivers.push(next);
+          return next;
+        }
+        return d;
+      })
+    );
+
+    if (isCloudActive && modifiedDrivers.length > 0) {
+      await Promise.all(
+        modifiedDrivers.map((d) => cloudRepository.saveDriver(d).catch(() => {}))
+      );
+    }
   };
 
   const handleAddVehicle = async (vehicle: Vehicle): Promise<AdminMutationResult> => {
@@ -1018,6 +1360,7 @@ export default function App() {
       ...prev,
       vehicles: [...prev.vehicles.filter((v) => v.id !== vehicle.id), vehicle],
     }));
+    await syncDriversForVehicleLink(vehicle);
     return { ok: true };
   };
 
@@ -1041,6 +1384,7 @@ export default function App() {
       ...prev,
       vehicles: prev.vehicles.map((v) => (v.id === vehicle.id ? vehicle : v)),
     }));
+    await syncDriversForVehicleLink(vehicle);
     return { ok: true };
   };
 
@@ -1062,6 +1406,18 @@ export default function App() {
       ...prev,
       vehicles: prev.vehicles.filter((v) => v.id !== vehicleId),
     }));
+    const affectedDrivers: DriverProfile[] = [];
+    setDrivers((prev) =>
+      prev.map((d) => {
+        if (d.assignedVehicleId !== vehicleId) return d;
+        const next = { ...d, assignedVehicleId: undefined, updatedAt: new Date().toISOString() };
+        affectedDrivers.push(next);
+        return next;
+      })
+    );
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo' && affectedDrivers.length > 0) {
+      await Promise.all(affectedDrivers.map((d) => cloudRepository.saveDriver(d).catch(() => {})));
+    }
     return { ok: true };
   };
 
@@ -1187,6 +1543,9 @@ export default function App() {
       payload.trip.destinationCityId
     );
 
+    const driverSnap = resolveAssignedDriverSnapshot(vehicle, drivers);
+    const hasAssignedDriver = !!(driverSnap.assignedDriverId || driverSnap.assignedDriverEmail);
+
     const booking: Booking = {
       id: `bk-${Date.now()}`,
       referenceCode: generateReferenceCode('EVS'),
@@ -1212,6 +1571,10 @@ export default function App() {
       paidConfirmedBy: payload.markAsPaid ? adminEmail : undefined,
       totalFareMmk: totalFare,
       status: 'Confirmed',
+      dispatchStatus: hasAssignedDriver ? 'assigned' : 'unassigned',
+      ...driverSnap,
+      approvedAt: nowIso,
+      assignedAt: hasAssignedDriver ? nowIso : undefined,
       userId: 'counter-walkin',
       createdAt: nowIso,
     };
@@ -1241,6 +1604,18 @@ export default function App() {
           : tr
       ),
     }));
+
+    if (hasAssignedDriver) {
+      pushNotification(
+        buildDriverDispatchNotification(booking, {
+          targetDriverId: driverSnap.assignedDriverId,
+          targetDriverEmail: driverSnap.assignedDriverEmail,
+          vehicle,
+          actorUid: currentUser?.uid,
+          nowIso,
+        })
+      );
+    }
 
     return { ok: true };
   };
@@ -1287,6 +1662,8 @@ export default function App() {
     const resolvedRoute = resolveRouteConfig(payload.route);
     const nowIso = new Date().toISOString();
     const adminEmail = currentUser?.email ?? PRIMARY_OWNER_EMAIL;
+    const driverSnap = resolveAssignedDriverSnapshot(payload.vehicle, drivers);
+    const hasAssignedDriver = !!(driverSnap.assignedDriverId || driverSnap.assignedDriverEmail);
 
     const booking: Booking = {
       id: `bk-${Date.now()}`,
@@ -1312,6 +1689,10 @@ export default function App() {
       paidConfirmedBy: payload.markAsPaid ? adminEmail : undefined,
       totalFareMmk: payload.vehicle.charterPriceMmk,
       status: 'Confirmed',
+      dispatchStatus: hasAssignedDriver ? 'assigned' : 'unassigned',
+      ...driverSnap,
+      approvedAt: nowIso,
+      assignedAt: hasAssignedDriver ? nowIso : undefined,
       userId: 'counter-walkin',
       createdAt: nowIso,
     };
@@ -1349,6 +1730,18 @@ export default function App() {
           : v
       ),
     }));
+
+    if (hasAssignedDriver) {
+      pushNotification(
+        buildDriverDispatchNotification(booking, {
+          targetDriverId: driverSnap.assignedDriverId,
+          targetDriverEmail: driverSnap.assignedDriverEmail,
+          vehicle: payload.vehicle,
+          actorUid: currentUser?.uid,
+          nowIso,
+        })
+      );
+    }
 
     return { ok: true };
   };
@@ -1497,6 +1890,341 @@ export default function App() {
     return { ok: true };
   };
 
+  const handleSaveDriver = async (
+    driver: DriverProfile,
+    password?: string
+  ): Promise<AdminMutationResult> => {
+    const emailLower = driver.email.trim().toLowerCase();
+    const existing = drivers.find((d) => d.email.toLowerCase() === emailLower);
+    const validated = validateDriverInput({
+      isEdit: Boolean(existing),
+      email: emailLower,
+      password,
+      fullName: driver.fullName,
+      nrc: driver.nrc,
+      licenseNumber: driver.licenseNumber,
+      licenseExpiryDate: driver.licenseExpiryDate,
+      phone: driver.phone,
+      viberNumber: driver.viberNumber,
+      address: driver.address,
+      emergencyContacts: driver.emergencyContacts,
+    });
+    if (!validated.ok) {
+      return { ok: false, error: lang === 'my' ? validated.errorMy : validated.errorEn };
+    }
+
+    let authUid = driver.authUid || existing?.authUid || `drv-${Date.now()}`;
+    const isCloudActive = cloudRepository.isEnabled() && currentUser?.provider !== 'demo';
+    const nowIso = new Date().toISOString();
+
+    if (isCloudActive) {
+      try {
+        if (!existing || (password && password.trim().length >= 6)) {
+          const provisioned = await cloudRepository.provisionStaffAccount(
+            emailLower,
+            password ?? '',
+            validated.fullName
+          );
+          authUid = provisioned.uid;
+        }
+        const savedDoc: DriverProfile = {
+          ...driver,
+          id: emailLower,
+          authUid,
+          email: emailLower,
+          role: 'driver',
+          fullName: validated.fullName,
+          nrc: validated.nrc,
+          licenseNumber: validated.licenseNumber,
+          licenseExpiryDate: validated.licenseExpiryDate,
+          phone: validated.phone,
+          viberNumber: validated.viberNumber,
+          address: validated.address,
+          emergencyContacts: validated.emergencyContacts,
+          updatedAt: nowIso,
+        };
+        await cloudRepository.saveDriver(savedDoc);
+      } catch (err) {
+        return { ok: false, error: mapStaffProvisionError(err, lang) };
+      }
+    } else {
+      appRepository.saveLocalUser(
+        {
+          uid: authUid,
+          email: emailLower,
+          displayName: validated.fullName,
+          photoUrl: driver.photoUrl || DEFAULT_USER_AVATAR_URL,
+          role: 'driver',
+          provider: 'demo',
+          createdAt: existing?.createdAt ?? driver.createdAt ?? nowIso,
+          updatedAt: nowIso,
+        },
+        password?.trim() || undefined
+      );
+    }
+
+    const savedDriver: DriverProfile = {
+      ...driver,
+      id: emailLower,
+      authUid,
+      email: emailLower,
+      role: 'driver',
+      fullName: validated.fullName,
+      nrc: validated.nrc,
+      licenseNumber: validated.licenseNumber,
+      licenseExpiryDate: validated.licenseExpiryDate,
+      phone: validated.phone,
+      viberNumber: validated.viberNumber,
+      address: validated.address,
+      emergencyContacts: validated.emergencyContacts,
+      updatedAt: nowIso,
+    };
+
+    setDrivers((prev) => [
+      savedDriver,
+      ...prev.filter((d) => d.email.toLowerCase() !== emailLower),
+    ]);
+
+    // Sync linked vehicle metadata if any vehicle references this driver account
+    const linkedVehiclesToSave: Vehicle[] = [];
+    setDb((prev) => ({
+      ...prev,
+      vehicles: prev.vehicles.map((v) => {
+        if (
+          v.driverSource === 'account' &&
+          (v.assignedDriverEmail?.toLowerCase() === emailLower || v.assignedDriverId === authUid)
+        ) {
+          const updatedVehicle: Vehicle = {
+            ...v,
+            assignedDriverId: authUid,
+            assignedDriverEmail: emailLower,
+            assignedDriverName: savedDriver.fullName,
+            driverName: savedDriver.fullName,
+            driverPhone: savedDriver.phone,
+            driverViber: savedDriver.viberNumber,
+          };
+          linkedVehiclesToSave.push(updatedVehicle);
+          return updatedVehicle;
+        }
+        return v;
+      }),
+    }));
+    if (isCloudActive && linkedVehiclesToSave.length > 0) {
+      await Promise.all(
+        linkedVehiclesToSave.map((v) => cloudRepository.saveVehicle(v).catch(() => {}))
+      );
+    }
+
+    return { ok: true };
+  };
+
+  const handleDeleteDriver = async (email: string): Promise<AdminMutationResult> => {
+    const emailLower = email.trim().toLowerCase();
+    const isCloudActive = cloudRepository.isEnabled() && currentUser?.provider !== 'demo';
+
+    if (isCloudActive) {
+      try {
+        await cloudRepository.deleteDriver(emailLower);
+      } catch (err) {
+        return {
+          ok: false,
+          error: formatSyncErr(err, 'Failed to remove driver account.'),
+        };
+      }
+    }
+
+    setDrivers((prev) => prev.filter((d) => d.email.toLowerCase() !== emailLower));
+
+    const unlinkedVehicles: Vehicle[] = [];
+    setDb((prev) => ({
+      ...prev,
+      vehicles: prev.vehicles.map((v) => {
+        if (
+          v.driverSource === 'account' &&
+          v.assignedDriverEmail?.toLowerCase() === emailLower
+        ) {
+          const updatedVehicle: Vehicle = {
+            ...v,
+            driverSource: 'custom',
+            assignedDriverId: undefined,
+            assignedDriverEmail: undefined,
+            assignedDriverName: undefined,
+          };
+          unlinkedVehicles.push(updatedVehicle);
+          return updatedVehicle;
+        }
+        return v;
+      }),
+    }));
+    if (isCloudActive && unlinkedVehicles.length > 0) {
+      await Promise.all(
+        unlinkedVehicles.map((v) => cloudRepository.saveVehicle(v).catch(() => {}))
+      );
+    }
+    return { ok: true };
+  };
+
+  const handleApproveDispatchBooking = async (
+    booking: Booking,
+    chosenDriver: DriverProfile | null
+  ): Promise<AdminMutationResult> => {
+    const veh = db.vehicles.find((v) => v.id === booking.vehicleId);
+    const snap = chosenDriver
+      ? {
+          assignedDriverId: chosenDriver.authUid || chosenDriver.id,
+          assignedDriverEmail: chosenDriver.email.trim().toLowerCase(),
+          assignedDriverName: chosenDriver.fullName,
+          assignedDriverPhone: chosenDriver.phone,
+          assignedDriverViber: chosenDriver.viberNumber,
+        }
+      : resolveAssignedDriverSnapshot(veh, drivers);
+
+    const hasDriver = !!(snap.assignedDriverId || snap.assignedDriverEmail);
+    const nowIso = new Date().toISOString();
+    const preserveActiveDs =
+      booking.dispatchStatus === 'en_route_pickup' ||
+      booking.dispatchStatus === 'picked_up' ||
+      booking.dispatchStatus === 'completed';
+
+    const nextDispatchStatus: DispatchStatus = hasDriver
+      ? preserveActiveDs && booking.dispatchStatus
+        ? booking.dispatchStatus
+        : 'assigned'
+      : 'unassigned';
+
+    const nextBookingStatus: BookingStatus =
+      booking.status === 'Pending' ? 'Confirmed' : booking.status;
+
+    const patch = {
+      status: nextBookingStatus,
+      dispatchStatus: nextDispatchStatus,
+      assignedDriverId: snap.assignedDriverId,
+      assignedDriverEmail: snap.assignedDriverEmail,
+      assignedDriverName: snap.assignedDriverName,
+      assignedDriverPhone: snap.assignedDriverPhone,
+      assignedDriverViber: snap.assignedDriverViber,
+      approvedAt: booking.approvedAt ?? nowIso,
+      assignedAt: hasDriver ? booking.assignedAt ?? nowIso : booking.assignedAt,
+    };
+
+    const updatedBooking: Booking = { ...booking, ...patch };
+    setDb((prev) => ({
+      ...prev,
+      bookings: prev.bookings.map((b) => (b.id === booking.id ? updatedBooking : b)),
+    }));
+
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        await cloudRepository.updateBookingDispatchFields(booking, patch);
+        setCloudSyncError(null);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Could not approve & dispatch booking.');
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
+    if (
+      booking.status === 'Pending' &&
+      booking.userId &&
+      booking.userId !== 'counter-walkin'
+    ) {
+      pushNotification(
+        buildUserBookingNotification(
+          updatedBooking,
+          'booking_confirmed',
+          veh,
+          currentUser?.uid,
+          nowIso
+        )
+      );
+    }
+
+    if (hasDriver) {
+      pushNotification(
+        buildDriverDispatchNotification(updatedBooking, {
+          targetDriverId: snap.assignedDriverId,
+          targetDriverEmail: snap.assignedDriverEmail,
+          vehicle: veh,
+          actorUid: currentUser?.uid,
+          nowIso,
+        })
+      );
+    }
+
+    return { ok: true };
+  };
+
+  const handleDriverDispatchTransition = async (
+    booking: Booking,
+    nextDispatchStatus: Extract<DispatchStatus, 'en_route_pickup' | 'picked_up' | 'completed'>
+  ): Promise<AdminMutationResult> => {
+    const nowIso = new Date().toISOString();
+    const res = applyDispatchTransition(booking, nextDispatchStatus, nowIso);
+    if (!res.ok) {
+      return { ok: false, error: res.reason };
+    }
+    const updated = res.booking;
+    const isCompletingCharter =
+      booking.type === 'charter' &&
+      nextDispatchStatus === 'completed' &&
+      booking.status !== 'Completed';
+
+    setDb((prev) => ({
+      ...prev,
+      bookings: prev.bookings.map((b) => (b.id === booking.id ? updated : b)),
+      vehicles: isCompletingCharter
+        ? prev.vehicles.map((v) =>
+            v.id === booking.vehicleId
+              ? {
+                  ...v,
+                  activeSlots: (v.activeSlots ?? []).filter(
+                    (s) => s.bookingId !== booking.id
+                  ),
+                }
+              : v
+          )
+        : prev.vehicles,
+    }));
+
+    setDriverLocations((prev) =>
+      prev.map((loc) =>
+        loc.bookingId === booking.id || loc.driverId === currentUser?.uid
+          ? { ...loc, dispatchStatus: nextDispatchStatus }
+          : loc
+      )
+    );
+
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      try {
+        await cloudRepository.updateBookingDispatchFields(booking, {
+          status: updated.status,
+          dispatchStatus: updated.dispatchStatus,
+          acceptedAt: updated.acceptedAt,
+          pickedUpAt: updated.pickedUpAt,
+          completedAt: updated.completedAt,
+        });
+      } catch (err) {
+        return {
+          ok: false,
+          error: formatSyncErr(err, 'Could not sync dispatch status update.'),
+        };
+      }
+    }
+
+    return { ok: true };
+  };
+
+  const handlePublishDriverLocation = async (loc: DriverLiveLocation): Promise<void> => {
+    setDriverLocations((prev) => [
+      loc,
+      ...prev.filter((item) => item.driverId !== loc.driverId),
+    ]);
+    if (cloudRepository.isEnabled() && currentUser?.provider !== 'demo') {
+      await cloudRepository.publishDriverLocation(loc);
+    }
+  };
+
   const handleAddExpense = (entry: ExpenseEntry) => {
     setExpenses((prev) => [entry, ...prev]);
   };
@@ -1527,6 +2255,88 @@ export default function App() {
     ).length;
   }, [db.bookings, currentUser]);
 
+  const userNotifications = useMemo(
+    () =>
+      mergeUserNotifications({
+        explicitNotifications,
+        bookings: db.bookings,
+        vehicles: db.vehicles,
+        currentUser,
+        readIds: notifReadIds,
+        dismissedIds: notifDismissedIds,
+      }),
+    [
+      explicitNotifications,
+      db.bookings,
+      db.vehicles,
+      currentUser,
+      notifReadIds,
+      notifDismissedIds,
+    ]
+  );
+
+  const adminNotifications = useMemo(
+    () =>
+      mergeAdminNotifications({
+        explicitNotifications,
+        bookings: db.bookings,
+        vehicles: db.vehicles,
+        readIds: notifReadIds,
+        dismissedIds: notifDismissedIds,
+      }),
+    [explicitNotifications, db.bookings, db.vehicles, notifReadIds, notifDismissedIds]
+  );
+
+  const driverAssignedBookings = useMemo(() => {
+    if (!isDriverUser || !currentUser) return [];
+    const scopeProfile =
+      currentDriverProfile ??
+      ({
+        id: currentUser.email.toLowerCase(),
+        authUid: currentUser.uid,
+        email: currentUser.email.toLowerCase(),
+        assignedVehicleId: undefined,
+      } as Pick<DriverProfile, 'id' | 'authUid' | 'email' | 'assignedVehicleId'>);
+    return db.bookings.filter(
+      (b) =>
+        b.status !== 'Cancelled' &&
+        b.status !== 'Pending' &&
+        isBookingAssignedToDriver(b, scopeProfile, db.vehicles)
+    );
+  }, [isDriverUser, currentUser, currentDriverProfile, db.bookings, db.vehicles]);
+
+  const driverNotifications = useMemo(() => {
+    if (!isDriverUser || !currentUser) return [];
+    return mergeDriverNotifications({
+      explicitNotifications,
+      assignedBookings: driverAssignedBookings,
+      vehicles: db.vehicles,
+      currentUser,
+      readIds: notifReadIds,
+      dismissedIds: notifDismissedIds,
+    });
+  }, [
+    isDriverUser,
+    currentUser,
+    explicitNotifications,
+    driverAssignedBookings,
+    db.vehicles,
+    notifReadIds,
+    notifDismissedIds,
+  ]);
+
+  const currentDriverLiveLocation = useMemo(() => {
+    if (!currentUser) return null;
+    const emailLower = currentUser.email.toLowerCase();
+    return (
+      driverLocations.find(
+        (loc) =>
+          loc.driverId === currentUser.uid ||
+          loc.driverEmail.toLowerCase() === emailLower
+      ) ?? null
+    );
+  }, [currentUser, driverLocations]);
+
   const navItems: { id: AppTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'book', label: t.nav.book, icon: <CarSeatIcon className="h-5 w-5" /> },
     { id: 'charter', label: t.nav.charter, icon: <KeyRound className="h-5 w-5" /> },
@@ -1555,6 +2365,41 @@ export default function App() {
   const userInitials = currentUser
     ? (currentUser.displayName || currentUser.email || 'E').slice(0, 2).toUpperCase()
     : '';
+
+  // Strictly isolated Driver Portal shell (zero access to Admin Console or Customer booking UI)
+  if (appShellMode === 'driver' && currentUser) {
+    return (
+      <>
+        <OfflineBar isOnline={isOnline} t={t} />
+        <AppUpdateBar
+          visible={updateAvailable && isOnline}
+          isUpdating={isUpdatingApp}
+          lang={lang}
+          onUpdate={() => void applyAppUpdate()}
+        />
+        <Suspense fallback={<ViewFallback />}>
+          <DriverDashboardView
+            currentUser={currentUser}
+            driverProfile={currentDriverProfile}
+            vehicles={db.vehicles}
+            bookings={driverAssignedBookings}
+            notifications={driverNotifications}
+            liveLocation={currentDriverLiveLocation}
+            lang={lang}
+            t={t}
+            theme={theme}
+            onToggleTheme={setTheme}
+            onToggleLang={() => setLang((prev) => (prev === 'my' ? 'en' : 'my'))}
+            onSignOut={handleSignOut}
+            onTransitionDispatch={handleDriverDispatchTransition}
+            onPublishLocation={handlePublishDriverLocation}
+            onMarkNotificationRead={handleMarkNotificationRead}
+            onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+          />
+        </Suspense>
+      </>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F6FA] text-[#1E2538] dark:bg-[#0B101B] dark:text-slate-100 transition-colors duration-200">
@@ -1706,6 +2551,8 @@ export default function App() {
                 currentUser={currentUser}
                 db={db}
                 admins={admins}
+                drivers={drivers}
+                driverLocations={driverLocations}
                 expenses={expenses}
                 lang={lang}
                 t={t}
@@ -1723,11 +2570,14 @@ export default function App() {
                 }}
                 onLogout={handleSignOut}
                 onUpdateBookingStatus={handleUpdateBookingStatus}
+                onApproveDispatchBooking={handleApproveDispatchBooking}
                 onConfirmPayment={handleConfirmPayment}
                 onInspectBooking={(b) => setTicketModalState({ booking: b, mode: 'detail' })}
                 onAddVehicle={handleAddVehicle}
                 onUpdateVehicle={handleUpdateVehicle}
                 onDeleteVehicle={handleDeleteVehicle}
+                onSaveDriver={handleSaveDriver}
+                onDeleteDriver={handleDeleteDriver}
                 onPublishTrip={handlePublishTrip}
                 onUpdateTrip={handleUpdateTrip}
                 onAdminSellSeats={handleAdminSellSeats}
@@ -1740,6 +2590,10 @@ export default function App() {
                 onSeedInitialData={handleSeedInitialData}
                 onReplaceDatabase={setDb}
                 onResetDemo={handleResetDemo}
+                notifications={adminNotifications}
+                onMarkNotificationRead={handleMarkNotificationRead}
+                onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+                onDismissNotification={handleDismissNotification}
               />
             </div>
           ) : (
@@ -1788,11 +2642,21 @@ export default function App() {
                   currentUser={currentUser}
                   bookings={db.bookings}
                   vehicles={db.vehicles}
+                  driverLocations={driverLocations}
+                  onSubscribeDriverLocation={(driverId, cb) =>
+                    cloudRepository.isEnabled() && currentUser?.provider !== 'demo'
+                      ? cloudRepository.subscribeDriverLocation(driverId, cb)
+                      : () => {}
+                  }
+                  notifications={userNotifications}
                   lang={lang}
                   t={t}
                   onSelectBooking={(booking) =>
                     setTicketModalState({ booking, mode: 'detail' })
                   }
+                  onMarkNotificationRead={handleMarkNotificationRead}
+                  onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+                  onDismissNotification={handleDismissNotification}
                   onGoToSignIn={() => handleGoToAuth('signin')}
                 />
               )}

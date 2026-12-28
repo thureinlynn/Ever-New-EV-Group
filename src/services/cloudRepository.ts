@@ -31,9 +31,14 @@ import {
 import type {
   AdminAccount,
   AppDatabase,
+  AppNotification,
   Booking,
   BookingStatus,
   CarConflictSlot,
+  DispatchStatus,
+  DriverLiveLocation,
+  DriverProfile,
+  NotificationKind,
   RouteId,
   SeatLayoutType,
   SeatPricing,
@@ -65,6 +70,9 @@ export const COLLECTIONS = {
   bookings: 'bookings',
   users: 'users',
   admins: 'admins',
+  drivers: 'drivers',
+  driverLocations: 'driver_locations',
+  notifications: 'notifications',
 } as const;
 
 function normalizeEmail(email: string): string {
@@ -155,6 +163,11 @@ function carToCloud(v: Vehicle): Record<string, unknown> {
     features: v.features,
     driverName: v.driverName,
     driverPhone: v.driverPhone,
+    driverViber: v.driverViber,
+    driverSource: v.driverSource ?? 'custom',
+    assignedDriverId: v.assignedDriverId,
+    assignedDriverEmail: v.assignedDriverEmail?.toLowerCase(),
+    assignedDriverName: v.assignedDriverName,
     activeSlots: v.activeSlots ?? [],
   });
 }
@@ -178,6 +191,13 @@ function carFromCloud(id: string, d: Record<string, unknown>): Vehicle {
     features: Array.isArray(d.features) ? (d.features as string[]) : [],
     driverName: typeof d.driverName === 'string' ? d.driverName : 'Ever New Driver',
     driverPhone: typeof d.driverPhone === 'string' ? d.driverPhone : '',
+    driverViber: typeof d.driverViber === 'string' ? d.driverViber : undefined,
+    driverSource: d.driverSource === 'account' ? 'account' : 'custom',
+    assignedDriverId: typeof d.assignedDriverId === 'string' ? d.assignedDriverId : undefined,
+    assignedDriverEmail:
+      typeof d.assignedDriverEmail === 'string' ? d.assignedDriverEmail : undefined,
+    assignedDriverName:
+      typeof d.assignedDriverName === 'string' ? d.assignedDriverName : undefined,
     activeSlots: Array.isArray(d.activeSlots) ? (d.activeSlots as CarConflictSlot[]) : [],
   };
 }
@@ -245,6 +265,17 @@ function bookingToCloud(b: Booking): Record<string, unknown> {
     paidConfirmedBy: b.paidConfirmedBy,
     totalFareMmk: b.totalFareMmk,
     status: b.status,
+    dispatchStatus: b.dispatchStatus,
+    assignedDriverId: clampStr(b.assignedDriverId, 128),
+    assignedDriverEmail: clampStr(b.assignedDriverEmail?.toLowerCase(), 160),
+    assignedDriverName: clampStr(b.assignedDriverName, 120),
+    assignedDriverPhone: clampStr(b.assignedDriverPhone, 40),
+    assignedDriverViber: clampStr(b.assignedDriverViber, 40),
+    assignedAt: clampStr(b.assignedAt, 64),
+    approvedAt: clampStr(b.approvedAt, 64),
+    acceptedAt: clampStr(b.acceptedAt, 64),
+    pickedUpAt: clampStr(b.pickedUpAt, 64),
+    completedAt: clampStr(b.completedAt, 64),
     userId: b.userId,
     userEmail: clampStr(b.userEmail, 160),
     createdAt: b.createdAt,
@@ -253,6 +284,15 @@ function bookingToCloud(b: Booking): Record<string, unknown> {
 
 function bookingFromCloud(id: string, d: Record<string, unknown>): Booking {
   const resolved = routeFromCloud(d.route, d.originCityId, d.destinationCityId);
+  const rawDs = String(d.dispatchStatus ?? '');
+  const dispatchStatus: DispatchStatus | undefined =
+    rawDs === 'unassigned' ||
+    rawDs === 'assigned' ||
+    rawDs === 'en_route_pickup' ||
+    rawDs === 'picked_up' ||
+    rawDs === 'completed'
+      ? rawDs
+      : undefined;
   return {
     id,
     referenceCode: String(d.referenceCode ?? id),
@@ -279,11 +319,93 @@ function bookingFromCloud(id: string, d: Record<string, unknown>): Booking {
     paidAt: typeof d.paidAt === 'string' ? d.paidAt : undefined,
     paidConfirmedBy: typeof d.paidConfirmedBy === 'string' ? d.paidConfirmedBy : undefined,
     totalFareMmk: Number(d.totalFareMmk ?? 0),
-    status: (d.status as BookingStatus) ?? 'Confirmed',
+    status: (d.status as BookingStatus) ?? 'Pending',
+    dispatchStatus,
+    assignedDriverId: typeof d.assignedDriverId === 'string' ? d.assignedDriverId : undefined,
+    assignedDriverEmail:
+      typeof d.assignedDriverEmail === 'string' ? d.assignedDriverEmail : undefined,
+    assignedDriverName:
+      typeof d.assignedDriverName === 'string' ? d.assignedDriverName : undefined,
+    assignedDriverPhone:
+      typeof d.assignedDriverPhone === 'string' ? d.assignedDriverPhone : undefined,
+    assignedDriverViber:
+      typeof d.assignedDriverViber === 'string' ? d.assignedDriverViber : undefined,
+    assignedAt: typeof d.assignedAt === 'string' ? d.assignedAt : undefined,
+    approvedAt: typeof d.approvedAt === 'string' ? d.approvedAt : undefined,
+    acceptedAt: typeof d.acceptedAt === 'string' ? d.acceptedAt : undefined,
+    pickedUpAt: typeof d.pickedUpAt === 'string' ? d.pickedUpAt : undefined,
+    completedAt: typeof d.completedAt === 'string' ? d.completedAt : undefined,
     userId: typeof d.userId === 'string' ? d.userId : undefined,
     userEmail: typeof d.userEmail === 'string' ? d.userEmail : undefined,
     createdAt:
       typeof d.createdAt === 'string' ? d.createdAt : new Date().toISOString(),
+  };
+}
+
+function notificationToCloud(n: AppNotification): Record<string, unknown> {
+  return stripUndefined({
+    id: clampStr(n.id, 128) ?? n.id,
+    audience: n.audience,
+    kind: n.kind,
+    bookingId: clampStr(n.bookingId, 128) ?? n.bookingId,
+    referenceCode: clampStr(n.referenceCode, 32) ?? n.referenceCode,
+    bookingType: n.bookingType,
+    route: clampStr(String(n.route), 80) ?? String(n.route),
+    date: n.date,
+    time: normalizeTimeHHmm(n.time),
+    passengerName: clampStr(n.passengerName, 120) ?? 'Passenger',
+    passengerPhone: clampStr(n.passengerPhone, 40),
+    seatLabel: clampStr(n.seatLabel, 80),
+    totalFareMmk: Math.max(0, Number(n.totalFareMmk ?? 0)),
+    titleEn: clampStr(n.titleEn, 160) ?? n.titleEn,
+    titleMy: clampStr(n.titleMy, 200) ?? n.titleMy,
+    messageEn: clampStr(n.messageEn, 400) ?? n.messageEn,
+    messageMy: clampStr(n.messageMy, 500) ?? n.messageMy,
+    targetUserId: clampStr(n.targetUserId, 128),
+    targetUserEmail: clampStr(n.targetUserEmail, 160),
+    actorUid: clampStr(n.actorUid, 128),
+    read: Boolean(n.read),
+    createdAt: clampStr(n.createdAt, 64) ?? new Date().toISOString(),
+  });
+}
+
+function notificationFromCloud(id: string, d: Record<string, unknown>): AppNotification {
+  const rawKind = String(d.kind ?? 'booking_confirmed');
+  const kind: NotificationKind =
+    rawKind === 'booking_created' ||
+    rawKind === 'booking_confirmed' ||
+    rawKind === 'booking_cancelled' ||
+    rawKind === 'payment_confirmed' ||
+    rawKind === 'driver_assigned'
+      ? rawKind
+      : 'booking_confirmed';
+
+  const audience =
+    d.audience === 'admin' ? 'admin' : d.audience === 'driver' ? 'driver' : 'user';
+
+  return {
+    id: typeof d.id === 'string' ? d.id : id,
+    audience,
+    kind,
+    bookingId: String(d.bookingId ?? ''),
+    referenceCode: String(d.referenceCode ?? ''),
+    bookingType: d.bookingType === 'charter' ? 'charter' : 'seat',
+    route: (typeof d.route === 'string' ? d.route : 'tgo-ygn') as RouteId,
+    date: typeof d.date === 'string' ? d.date : '',
+    time: typeof d.time === 'string' ? d.time : '07:00',
+    passengerName: String(d.passengerName ?? ''),
+    passengerPhone: typeof d.passengerPhone === 'string' ? d.passengerPhone : undefined,
+    seatLabel: typeof d.seatLabel === 'string' ? d.seatLabel : undefined,
+    totalFareMmk: Number(d.totalFareMmk ?? 0),
+    titleEn: String(d.titleEn ?? ''),
+    titleMy: String(d.titleMy ?? ''),
+    messageEn: String(d.messageEn ?? ''),
+    messageMy: String(d.messageMy ?? ''),
+    targetUserId: typeof d.targetUserId === 'string' ? d.targetUserId : undefined,
+    targetUserEmail: typeof d.targetUserEmail === 'string' ? d.targetUserEmail : undefined,
+    actorUid: typeof d.actorUid === 'string' ? d.actorUid : undefined,
+    read: Boolean(d.read),
+    createdAt: typeof d.createdAt === 'string' ? d.createdAt : new Date().toISOString(),
   };
 }
 
@@ -415,6 +537,253 @@ export const cloudRepository = {
         onError?.(err instanceof Error ? err : new Error(String(err)));
       }
     );
+  },
+
+  subscribeDrivers(
+    onUpdate: (drivers: DriverProfile[]) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
+    return onSnapshot(
+      query(collection(firestoreDb, COLLECTIONS.drivers), limit(100)),
+      (snap) => {
+        onUpdate(snap.docs.map((d) => ({ ...(d.data() as DriverProfile), id: d.id })));
+      },
+      (err) => {
+        if (!isPermissionDenied(err)) {
+          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.drivers);
+        }
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  },
+
+  subscribeMyDriverProfile(
+    email: string,
+    onUpdate: (driver: DriverProfile | null) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
+    const emailId = normalizeEmail(email);
+    return onSnapshot(
+      doc(firestoreDb, COLLECTIONS.drivers, emailId),
+      (snap) => {
+        if (!snap.exists()) {
+          onUpdate(null);
+          return;
+        }
+        onUpdate({ ...(snap.data() as DriverProfile), id: snap.id });
+      },
+      () => {
+        onUpdate(null);
+      }
+    );
+  },
+
+  subscribeDriverBookings(
+    uid: string,
+    email: string,
+    onUpdate: (bookings: Booking[]) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
+    const emailLower = normalizeEmail(email);
+    const byId = new Map<string, Booking>();
+
+    const emit = () => {
+      onUpdate(
+        Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      );
+    };
+
+    const unsubByUid = onSnapshot(
+      query(
+        collection(firestoreDb, COLLECTIONS.bookings),
+        where('assignedDriverId', '==', uid),
+        limit(100)
+      ),
+      (snap) => {
+        for (const d of snap.docs) {
+          byId.set(d.id, bookingFromCloud(d.id, d.data()));
+        }
+        emit();
+      },
+      (err) => {
+        if (!isPermissionDenied(err)) {
+          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.bookings);
+        }
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+
+    const unsubByEmail = onSnapshot(
+      query(
+        collection(firestoreDb, COLLECTIONS.bookings),
+        where('assignedDriverEmail', '==', emailLower),
+        limit(100)
+      ),
+      (snap) => {
+        for (const d of snap.docs) {
+          byId.set(d.id, bookingFromCloud(d.id, d.data()));
+        }
+        emit();
+      },
+      () => {
+        // Secondary email query fallback
+      }
+    );
+
+    return () => {
+      unsubByUid();
+      unsubByEmail();
+    };
+  },
+
+  subscribeDriverNotifications(
+    uid: string,
+    email: string,
+    onUpdate: (notifications: AppNotification[]) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
+    const emailLower = normalizeEmail(email);
+    const byId = new Map<string, AppNotification>();
+    const emit = () => {
+      onUpdate(
+        Array.from(byId.values())
+          .filter((n) => n.audience === 'driver')
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      );
+    };
+
+    const unsubUid = onSnapshot(
+      query(
+        collection(firestoreDb, COLLECTIONS.notifications),
+        where('targetUserId', '==', uid),
+        limit(50)
+      ),
+      (snap) => {
+        for (const d of snap.docs) {
+          byId.set(d.id, notificationFromCloud(d.id, d.data()));
+        }
+        emit();
+      },
+      () => {}
+    );
+
+    const unsubEmail = onSnapshot(
+      query(
+        collection(firestoreDb, COLLECTIONS.notifications),
+        where('targetUserEmail', '==', emailLower),
+        limit(50)
+      ),
+      (snap) => {
+        for (const d of snap.docs) {
+          byId.set(d.id, notificationFromCloud(d.id, d.data()));
+        }
+        emit();
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubUid();
+      unsubEmail();
+    };
+  },
+
+  subscribeUserNotifications(
+    uid: string,
+    onUpdate: (notifications: AppNotification[]) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
+    return onSnapshot(
+      query(
+        collection(firestoreDb, COLLECTIONS.notifications),
+        where('targetUserId', '==', uid),
+        limit(60)
+      ),
+      (snap) => {
+        onUpdate(
+          snap.docs
+            .map((d) => notificationFromCloud(d.id, d.data()))
+            .filter((n) => n.audience === 'user')
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        );
+      },
+      (err) => {
+        if (isPermissionDenied(err)) {
+          console.info('[Ever New EV] Publish firestore.rules to sync user notifications.');
+          return;
+        }
+        handleFirestoreError(err, OperationType.LIST, COLLECTIONS.notifications);
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  },
+
+  subscribeAdminNotifications(
+    onUpdate: (notifications: AppNotification[]) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
+    return onSnapshot(
+      query(
+        collection(firestoreDb, COLLECTIONS.notifications),
+        where('audience', '==', 'admin'),
+        limit(80)
+      ),
+      (snap) => {
+        onUpdate(
+          snap.docs
+            .map((d) => notificationFromCloud(d.id, d.data()))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        );
+      },
+      (err) => {
+        if (isPermissionDenied(err)) {
+          console.info('[Ever New EV] Publish firestore.rules to sync admin notifications.');
+          return;
+        }
+        handleFirestoreError(err, OperationType.LIST, COLLECTIONS.notifications);
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  },
+
+  async saveNotification(notification: AppNotification): Promise<void> {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return;
+    try {
+      await setDoc(
+        doc(firestoreDb, COLLECTIONS.notifications, notification.id),
+        notificationToCloud(notification)
+      );
+    } catch (error) {
+      if (isPermissionDenied(error)) {
+        console.info('[Ever New EV] Notification write skipped until firestore.rules updated.');
+        return;
+      }
+      handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.notifications}/${notification.id}`);
+    }
+  },
+
+  async markNotificationRead(notifId: string, read = true): Promise<void> {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return;
+    try {
+      await updateDoc(doc(firestoreDb, COLLECTIONS.notifications, notifId), { read });
+    } catch (error) {
+      if (isPermissionDenied(error)) return;
+      // Ignore not-found for synthesized local alerts
+    }
+  },
+
+  async deleteNotification(notifId: string): Promise<void> {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return;
+    try {
+      await deleteDoc(doc(firestoreDb, COLLECTIONS.notifications, notifId));
+    } catch (error) {
+      if (isPermissionDenied(error)) return;
+      // Ignore not-found for synthesized local alerts
+    }
   },
 
   async fetchUserBookings(uid: string): Promise<Booking[] | null> {
@@ -820,9 +1189,17 @@ export const cloudRepository = {
     if (clean === PRIMARY_OWNER_EMAIL) return 'owner';
     if (!firestoreDb) return 'user';
     try {
-      const snap = await getDoc(doc(firestoreDb, COLLECTIONS.admins, clean));
-      if (snap.exists() && snap.data().active !== false) {
-        return snap.data().role === 'owner' ? 'owner' : 'admin';
+      const adminSnap = await getDoc(doc(firestoreDb, COLLECTIONS.admins, clean));
+      if (adminSnap.exists() && adminSnap.data().active !== false) {
+        return adminSnap.data().role === 'owner' ? 'owner' : 'admin';
+      }
+    } catch {
+      // Check driver directory next
+    }
+    try {
+      const driverSnap = await getDoc(doc(firestoreDb, COLLECTIONS.drivers, clean));
+      if (driverSnap.exists() && driverSnap.data().active !== false) {
+        return 'driver';
       }
     } catch {
       // Fallback to regular user role
@@ -1023,5 +1400,142 @@ export const cloudRepository = {
       handleFirestoreError(error, OperationType.DELETE, `${COLLECTIONS.admins}/${emailId}`);
       throw error;
     }
+  },
+
+  // --- Driver Profiles, Dispatch Lifecycle & Live Locations ---
+
+  async saveDriver(driver: DriverProfile): Promise<void> {
+    if (!firestoreDb) return;
+    const emailId = normalizeEmail(driver.email);
+    try {
+      await setDoc(
+        doc(firestoreDb, COLLECTIONS.drivers, emailId),
+        stripUndefined({
+          ...driver,
+          id: emailId,
+          email: emailId,
+          role: 'driver',
+        })
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.drivers}/${emailId}`);
+      throw error;
+    }
+  },
+
+  async deleteDriver(email: string): Promise<void> {
+    if (!firestoreDb) return;
+    const emailId = normalizeEmail(email);
+    try {
+      await deleteDoc(doc(firestoreDb, COLLECTIONS.drivers, emailId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `${COLLECTIONS.drivers}/${emailId}`);
+      throw error;
+    }
+  },
+
+  async updateBookingDispatchFields(
+    booking: Booking,
+    fields: Partial<
+      Pick<
+        Booking,
+        | 'status'
+        | 'dispatchStatus'
+        | 'assignedDriverId'
+        | 'assignedDriverEmail'
+        | 'assignedDriverName'
+        | 'assignedDriverPhone'
+        | 'assignedDriverViber'
+        | 'assignedAt'
+        | 'approvedAt'
+        | 'acceptedAt'
+        | 'pickedUpAt'
+        | 'completedAt'
+      >
+    >
+  ): Promise<void> {
+    if (!firestoreDb) return;
+    const db = firestoreDb;
+    const bookingRef = doc(db, COLLECTIONS.bookings, booking.id);
+    const cleanFields = stripUndefined({
+      ...fields,
+      assignedDriverEmail: fields.assignedDriverEmail?.toLowerCase(),
+    });
+    const isCompletingCharter =
+      booking.type === 'charter' &&
+      fields.status === 'Completed' &&
+      booking.status !== 'Completed';
+
+    try {
+      await runTransaction(db, async (tx) => {
+        if (isCompletingCharter) {
+          const carRef = doc(db, COLLECTIONS.cars, booking.vehicleId);
+          const carSnap = await tx.get(carRef);
+          if (carSnap.exists()) {
+            const slots = Array.isArray(carSnap.data().activeSlots)
+              ? (carSnap.data().activeSlots as CarConflictSlot[])
+              : [];
+            tx.update(carRef, {
+              activeSlots: slots.filter((s) => s.bookingId !== booking.id),
+            });
+          }
+        }
+        tx.update(bookingRef, cleanFields);
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `${COLLECTIONS.bookings}/${booking.id}`);
+      throw error;
+    }
+  },
+
+  async publishDriverLocation(location: DriverLiveLocation): Promise<void> {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return;
+    const uid = firebaseAuth.currentUser.uid;
+    try {
+      await setDoc(
+        doc(firestoreDb, COLLECTIONS.driverLocations, uid),
+        stripUndefined({
+          ...location,
+          driverId: uid,
+          driverEmail: normalizeEmail(location.driverEmail),
+        })
+      );
+    } catch (error) {
+      if (isPermissionDenied(error)) return;
+      handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.driverLocations}/${uid}`);
+    }
+  },
+
+  subscribeDriverLocation(
+    driverId: string,
+    onUpdate: (loc: DriverLiveLocation | null) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser || !driverId) return () => {};
+    return onSnapshot(
+      doc(firestoreDb, COLLECTIONS.driverLocations, driverId),
+      (snap) => {
+        if (!snap.exists()) {
+          onUpdate(null);
+          return;
+        }
+        onUpdate(snap.data() as DriverLiveLocation);
+      },
+      () => {
+        onUpdate(null);
+      }
+    );
+  },
+
+  subscribeActiveDriverLocations(
+    onUpdate: (locations: DriverLiveLocation[]) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
+    return onSnapshot(
+      query(collection(firestoreDb, COLLECTIONS.driverLocations), limit(60)),
+      (snap) => {
+        onUpdate(snap.docs.map((d) => d.data() as DriverLiveLocation));
+      },
+      () => {}
+    );
   },
 };

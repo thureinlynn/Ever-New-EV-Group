@@ -1,7 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ImagePlus, Loader2, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
-import type { Booking, Language, SeatLayoutType, Trip, Vehicle } from '../types';
+import type {
+  Booking,
+  DriverProfile,
+  DriverSource,
+  Language,
+  SeatLayoutType,
+  Trip,
+  Vehicle,
+} from '../types';
 import type { TranslationStrings } from '../i18n/translations';
 import { formatMmk, formatTimeDisplay, toLocalDateString } from '../utils/availability';
 import { buildFleetDailyAllocation } from '../utils/dispatchOverview';
@@ -12,6 +20,9 @@ import {
   MAX_PHOTO_DATA_URL_BYTES,
 } from '../utils/imageCompression';
 import { EV_VISUALS, REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
+import { ADMIN_PAGE_SIZE, paginateItems } from '../utils/pagination';
+import { DriverContactButtons } from './DriverContactButtons';
+import { TablePagination } from './TablePagination';
 import { VehicleCardImage } from './VehicleCardImage';
 
 export interface AdminMutationResult {
@@ -21,6 +32,7 @@ export interface AdminMutationResult {
 
 interface AdminFleetPanelProps {
   vehicles: Vehicle[];
+  drivers?: DriverProfile[];
   trips?: Trip[];
   bookings?: Booking[];
   lang: Language;
@@ -44,6 +56,11 @@ const emptyDraft = (): Omit<Vehicle, 'id'> => ({
   features: ['Fast Charge', 'Rear AC', 'USB-C'],
   driverName: '',
   driverPhone: '',
+  driverViber: '',
+  driverSource: 'custom' as DriverSource,
+  assignedDriverId: undefined,
+  assignedDriverEmail: undefined,
+  assignedDriverName: undefined,
   active: true,
 });
 
@@ -52,6 +69,7 @@ const INPUT_CLASS =
 
 export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
   vehicles,
+  drivers = [],
   trips = [],
   bookings = [],
   lang,
@@ -73,6 +91,12 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
   const [compressing, setCompressing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [fleetPage, setFleetPage] = useState(1);
+
+  const pagedVehicles = useMemo(
+    () => paginateItems(vehicles, fleetPage, ADMIN_PAGE_SIZE),
+    [vehicles, fleetPage]
+  );
 
   const openAdd = () => {
     setEditingId(null);
@@ -148,6 +172,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
       return;
     }
 
+    const isLinkedAccount = draft.driverSource === 'account' && Boolean(draft.assignedDriverEmail);
     const vehiclePayload: Vehicle = {
       id: editingId ?? `veh-${Date.now()}`,
       ...draft,
@@ -157,6 +182,13 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
       photoUrl: draft.photoUrl.trim(),
       batteryRangeKm: Number(draft.batteryRangeKm) || 400,
       charterPriceMmk: Number(draft.charterPriceMmk) || 180000,
+      driverSource: isLinkedAccount ? 'account' : 'custom',
+      assignedDriverId: isLinkedAccount ? draft.assignedDriverId : undefined,
+      assignedDriverEmail: isLinkedAccount ? draft.assignedDriverEmail?.toLowerCase() : undefined,
+      assignedDriverName: isLinkedAccount
+        ? draft.assignedDriverName || draft.driverName.trim()
+        : undefined,
+      driverViber: draft.driverViber?.trim() || draft.driverPhone.trim() || undefined,
       features: featuresText
         .split(',')
         .map((s) => s.trim())
@@ -205,7 +237,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {vehicles.map((vehicle) => (
+        {pagedVehicles.items.map((vehicle) => (
           <div
             key={vehicle.id}
             className="rounded-3xl bg-white dark:bg-[#131B2E] border border-slate-100 dark:border-slate-800 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.08)] overflow-hidden flex flex-col sm:flex-row hover:border-[#FFCE00] dark:hover:border-[#FFCE00]/60 transition-colors"
@@ -236,9 +268,23 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                 <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                   {vehicle.batteryRangeKm} km · {formatMmk(vehicle.charterPriceMmk)}
                 </p>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-                  {vehicle.driverName || '—'} · {vehicle.driverPhone || '—'}
-                </p>
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {vehicle.driverSource === 'account' && (
+                      <span className="mr-1.5 inline-flex items-center rounded bg-[#FFF6CC] dark:bg-yellow-950/50 px-1.5 py-0.5 text-[10px] font-extrabold text-[#1E2538] dark:text-[#FFCE00]">
+                        {lang === 'my' ? 'Account' : 'Account'}
+                      </span>
+                    )}
+                    {vehicle.driverName || '—'} · {vehicle.driverPhone || '—'}
+                  </p>
+                  <DriverContactButtons
+                    phone={vehicle.driverPhone}
+                    viberNumber={vehicle.driverViber}
+                    driverName={vehicle.driverName}
+                    lang={lang}
+                    compact
+                  />
+                </div>
                 {(() => {
                   const alloc = todayAllocationMap.get(vehicle.id);
                   if (!alloc) return null;
@@ -291,6 +337,20 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="rounded-2xl bg-white dark:bg-[#131B2E] border border-slate-100 dark:border-slate-800 overflow-hidden shadow-xs">
+        <TablePagination
+          page={pagedVehicles.page}
+          totalPages={pagedVehicles.totalPages}
+          totalItems={pagedVehicles.totalItems}
+          startIndex={pagedVehicles.startIndex}
+          endIndex={pagedVehicles.endIndex}
+          pageSize={ADMIN_PAGE_SIZE}
+          lang={lang}
+          onPageChange={setFleetPage}
+          className="border-t-0"
+        />
       </div>
 
       {/* Add/Edit Vehicle Modal (portaled to body so transforms never clip it on mobile) */}
@@ -392,7 +452,7 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                 </label>
 
                 <input
-                  type="url"
+                  type="text"
                   aria-label="Photo URL"
                   value={draft.photoUrl}
                   onChange={(e) =>
@@ -404,8 +464,8 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                   }
                   placeholder={
                     lang === 'my'
-                      ? 'https://... ကားဓာတ်ပုံ URL ထည့်ပါ (Optional)'
-                      : 'Or paste HTTPS image URL (recommended)'
+                      ? 'https://... သို့မဟုတ် /assets/... ကားဓာတ်ပုံ URL ထည့်ပါ (Optional)'
+                      : 'Or paste HTTPS image URL or /assets/... path (recommended)'
                   }
                   className="w-full min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 text-xs focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-100 dark:focus:ring-red-900/40"
                 />
@@ -513,32 +573,147 @@ export const AdminFleetPanel: React.FC<AdminFleetPanelProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="veh-driver" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              {/* Driver Assignment: Linked Driver Account OR Custom Manual Entry */}
+              <div className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#1E2538] dark:text-white">
                     {t.common.driver}
-                  </label>
-                  <input
-                    id="veh-driver"
-                    type="text"
-                    value={draft.driverName}
-                    onChange={(e) => setDraft((d) => ({ ...d, driverName: e.target.value }))}
-                    placeholder="Ko Tun Tun"
-                    className={INPUT_CLASS}
-                  />
+                  </span>
+                  <div className="inline-flex rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-0.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((d) => ({
+                          ...d,
+                          driverSource: 'account',
+                        }))
+                      }
+                      className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                        draft.driverSource === 'account'
+                          ? 'bg-[#FFCE00] text-[#1E2538] font-extrabold'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {lang === 'my' ? 'Driver Account ချိတ်ဆက်' : 'Driver Account'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((d) => ({
+                          ...d,
+                          driverSource: 'custom',
+                          assignedDriverId: undefined,
+                          assignedDriverEmail: undefined,
+                          assignedDriverName: undefined,
+                        }))
+                      }
+                      className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                        draft.driverSource !== 'account'
+                          ? 'bg-[#1E2538] text-[#FFCE00] font-extrabold'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {lang === 'my' ? 'ကိုယ်တိုင်ရိုက်ထည့်' : 'Custom Entry'}
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor="veh-driver-phone" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    {t.bookSeat.passengerPhone}
-                  </label>
-                  <input
-                    id="veh-driver-phone"
-                    type="tel"
-                    value={draft.driverPhone}
-                    onChange={(e) => setDraft((d) => ({ ...d, driverPhone: e.target.value }))}
-                    placeholder="09-xxxxxxxxx"
-                    className={`${INPUT_CLASS} tabular-nums`}
-                  />
+
+                {draft.driverSource === 'account' && (
+                  <div>
+                    <label
+                      htmlFor="veh-driver-account"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                    >
+                      {lang === 'my' ? 'ရှိပြီးသား ယာဉ်မောင်းအကောင့် ရွေးပါ' : 'Select Registered Driver'}
+                    </label>
+                    <select
+                      id="veh-driver-account"
+                      value={draft.assignedDriverEmail ?? ''}
+                      onChange={(e) => {
+                        const selectedEmail = e.target.value;
+                        const matched = drivers.find(
+                          (dr) => dr.email.toLowerCase() === selectedEmail.toLowerCase()
+                        );
+                        if (!matched) {
+                          setDraft((d) => ({
+                            ...d,
+                            assignedDriverId: undefined,
+                            assignedDriverEmail: undefined,
+                            assignedDriverName: undefined,
+                          }));
+                          return;
+                        }
+                        setDraft((d) => ({
+                          ...d,
+                          driverSource: 'account',
+                          assignedDriverId: matched.authUid || matched.id,
+                          assignedDriverEmail: matched.email.toLowerCase(),
+                          assignedDriverName: matched.fullName,
+                          driverName: matched.fullName,
+                          driverPhone: matched.phone,
+                          driverViber: matched.viberNumber,
+                        }));
+                      }}
+                      className={INPUT_CLASS}
+                    >
+                      <option value="">
+                        {drivers.length === 0
+                          ? lang === 'my'
+                            ? 'ယာဉ်မောင်းအကောင့် မရှိသေးပါ (Drivers Tab တွင် ဖွင့်ပါ)'
+                            : 'No driver accounts yet — create in Drivers tab'
+                          : lang === 'my'
+                            ? '-- ယာဉ်မောင်း ရွေးချယ်ပါ --'
+                            : '-- Choose driver account --'}
+                      </option>
+                      {drivers.map((dr) => (
+                        <option key={dr.email} value={dr.email.toLowerCase()}>
+                          {dr.fullName} ({dr.phone}) · {dr.active ? 'Active' : 'Suspended'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label htmlFor="veh-driver" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      {t.common.driver}
+                    </label>
+                    <input
+                      id="veh-driver"
+                      type="text"
+                      value={draft.driverName}
+                      onChange={(e) => setDraft((d) => ({ ...d, driverName: e.target.value }))}
+                      placeholder="Ko Tun Tun"
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="veh-driver-phone" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      {lang === 'my' ? 'ဖုန်းနံပါတ်' : 'Driver Phone'}
+                    </label>
+                    <input
+                      id="veh-driver-phone"
+                      type="tel"
+                      value={draft.driverPhone}
+                      onChange={(e) => setDraft((d) => ({ ...d, driverPhone: e.target.value }))}
+                      placeholder="09-xxxxxxxxx"
+                      className={`${INPUT_CLASS} tabular-nums`}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="veh-driver-viber" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Viber
+                    </label>
+                    <input
+                      id="veh-driver-viber"
+                      type="tel"
+                      value={draft.driverViber ?? ''}
+                      onChange={(e) => setDraft((d) => ({ ...d, driverViber: e.target.value }))}
+                      placeholder="09-xxxxxxxxx"
+                      className={`${INPUT_CLASS} tabular-nums`}
+                    />
+                  </div>
                 </div>
               </div>
 

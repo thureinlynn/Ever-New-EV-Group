@@ -24,6 +24,8 @@ export function resolveIsAdminUser(params: {
   const emailLower = currentUser.email.trim().toLowerCase();
   const ownerLower = primaryOwnerEmail.trim().toLowerCase();
 
+  if (currentUser.role === 'driver') return false;
+
   if (isCloudEnabled) {
     if (currentUser.provider === 'demo') return false;
     if (emailLower === ownerLower) return true;

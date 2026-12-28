@@ -1,12 +1,25 @@
 import { buildSeedDatabase } from '../data/seedData';
-import type { AdminAccount, AppDatabase, ExpenseEntry, UserProfile } from '../types';
+import type {
+  AdminAccount,
+  AppDatabase,
+  AppNotification,
+  DriverLiveLocation,
+  DriverProfile,
+  ExpenseEntry,
+  UserProfile,
+} from '../types';
 import { DEFAULT_USER_AVATAR_URL, PRIMARY_OWNER_EMAIL } from '../constants/brand';
 
 const DB_STORAGE_KEY = 'evernew_ev_db_v3';
 const USER_SESSION_KEY = 'evernew_ev_user_session_v1';
 const USERS_KEY = 'evernew_ev_users_v1';
 const ADMINS_KEY = 'evernew_ev_admins_v1';
+const DRIVERS_KEY = 'evernew_ev_drivers_v1';
+const DRIVER_LOCATIONS_KEY = 'evernew_ev_driver_locations_v1';
 const EXPENSES_KEY = 'evernew_ev_expenses_v1';
+const NOTIFICATIONS_KEY = 'evernew_ev_notifications_v1';
+const NOTIF_READ_IDS_KEY = 'evernew_ev_notif_read_ids_v1';
+const NOTIF_DISMISSED_IDS_KEY = 'evernew_ev_notif_dismissed_ids_v1';
 const LANG_STORAGE_KEY = 'evernew_ev_lang_v1';
 const THEME_STORAGE_KEY = 'evernew_ev_theme_v1';
 const COOKIE_CONSENT_KEY = 'evernew_ev_cookie_accepted_v1';
@@ -222,6 +235,48 @@ export const appRepository = {
     window.localStorage.setItem(ADMINS_KEY, JSON.stringify(admins));
   },
 
+  loadDrivers(): DriverProfile[] {
+    if (!isBrowser()) return [];
+    try {
+      const raw = window.localStorage.getItem(DRIVERS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as DriverProfile[]) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveDrivers(drivers: DriverProfile[]): void {
+    if (!isBrowser()) return;
+    try {
+      window.localStorage.setItem(DRIVERS_KEY, JSON.stringify(drivers));
+    } catch {
+      // Ignore storage quota errors
+    }
+  },
+
+  loadDriverLocations(): DriverLiveLocation[] {
+    if (!isBrowser()) return [];
+    try {
+      const raw = window.localStorage.getItem(DRIVER_LOCATIONS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as DriverLiveLocation[]) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveDriverLocations(locations: DriverLiveLocation[]): void {
+    if (!isBrowser()) return;
+    try {
+      window.localStorage.setItem(DRIVER_LOCATIONS_KEY, JSON.stringify(locations));
+    } catch {
+      // Ignore storage quota errors
+    }
+  },
+
   loadLanguage(): 'my' | 'en' {
     if (!isBrowser()) return 'my';
     const raw = window.localStorage.getItem(LANG_STORAGE_KEY);
@@ -341,6 +396,74 @@ export const appRepository = {
     if (!isBrowser()) return;
     try {
       window.localStorage.setItem(EXPENSES_KEY, JSON.stringify(expenses));
+    } catch {
+      // Ignore storage quota errors
+    }
+  },
+
+  // --- Booking & Admin Notifications ---
+
+  loadNotifications(): AppNotification[] {
+    if (!isBrowser()) return [];
+    try {
+      const raw = window.localStorage.getItem(NOTIFICATIONS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as AppNotification[]) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveNotifications(notifications: AppNotification[]): void {
+    if (!isBrowser()) return;
+    try {
+      window.localStorage.setItem(
+        NOTIFICATIONS_KEY,
+        JSON.stringify(notifications.slice(0, 200))
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  },
+
+  loadNotificationReadIds(): string[] {
+    if (!isBrowser()) return [];
+    try {
+      const raw = window.localStorage.getItem(NOTIF_READ_IDS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as string[]) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveNotificationReadIds(ids: string[]): void {
+    if (!isBrowser()) return;
+    try {
+      window.localStorage.setItem(NOTIF_READ_IDS_KEY, JSON.stringify(ids.slice(-300)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  },
+
+  loadNotificationDismissedIds(): string[] {
+    if (!isBrowser()) return [];
+    try {
+      const raw = window.localStorage.getItem(NOTIF_DISMISSED_IDS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as string[]) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveNotificationDismissedIds(ids: string[]): void {
+    if (!isBrowser()) return;
+    try {
+      window.localStorage.setItem(NOTIF_DISMISSED_IDS_KEY, JSON.stringify(ids.slice(-300)));
     } catch {
       // Ignore storage quota errors
     }

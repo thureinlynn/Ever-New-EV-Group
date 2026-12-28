@@ -20,6 +20,7 @@ import {
   getSeatLayout,
 } from '../utils/availability';
 import { BrandLogo } from './BrandLogo';
+import { DriverContactButtons } from './DriverContactButtons';
 
 interface TicketModalProps {
   booking: Booking | null;
@@ -56,6 +57,8 @@ export const TicketModal: React.FC<TicketModalProps> = ({
   if (!booking) return null;
 
   const isPaid = booking.paymentStatus === 'paid';
+  const isPending = booking.status === 'Pending';
+  const isCancelled = booking.status === 'Cancelled';
   const seatCodes = (() => {
     if (booking.type === 'charter') return t.ticket.wholeCar;
     const layout = vehicle ? getSeatLayout(vehicle.layout) : [];
@@ -64,14 +67,21 @@ export const TicketModal: React.FC<TicketModalProps> = ({
       .join(', ');
   })();
 
-  const headerTitle =
-    mode === 'confirmed'
-      ? booking.type === 'charter'
-        ? t.ticket.charterConfirmedTitle
-        : t.ticket.confirmedTitle
-      : isPaid
-        ? t.ticket.receiptTitle
-        : t.ticket.invoiceTitle;
+  const headerTitle = isPending
+    ? lang === 'my'
+      ? 'ဘိုကင် တင်သွင်းပြီး — အတည်ပြုရန် စောင့်ဆိုင်းနေသည်'
+      : 'Booking Submitted · Pending Admin Confirmation'
+    : isCancelled
+      ? lang === 'my'
+        ? 'ဘိုကင် ပယ်ဖျက်ထားသည်'
+        : 'Booking Cancelled'
+      : mode === 'confirmed'
+        ? booking.type === 'charter'
+          ? t.ticket.charterConfirmedTitle
+          : t.ticket.confirmedTitle
+        : isPaid
+          ? t.ticket.receiptTitle
+          : t.ticket.invoiceTitle;
 
   const handleCopy = async () => {
     try {
@@ -93,7 +103,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
       aria-labelledby="ticket-modal-title"
     >
       <div className="w-full max-w-md max-h-[92dvh] rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden flex flex-col animate-sheet-up sm:animate-panel-in border border-slate-200 dark:border-slate-800 pb-safe">
-        {/* Taxi UI Kit Ticket Header: Golden Hero (Paid) vs Charcoal Navy (Invoice) */}
+        {/* Taxi UI Kit Ticket Header: Golden Hero (Paid) vs Charcoal Navy (Invoice/Pending) */}
         <div
           className={`px-5 py-4 flex items-center justify-between shrink-0 ${
             isPaid
@@ -111,6 +121,8 @@ export const TicketModal: React.FC<TicketModalProps> = ({
             >
               {isPaid ? (
                 <ReceiptText className="h-5 w-5" />
+              ) : isPending ? (
+                <Clock className="h-5 w-5" />
               ) : mode === 'confirmed' ? (
                 <CheckCircle2 className="h-5 w-5" />
               ) : (
@@ -215,6 +227,31 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                 {vehicle ? `${vehicle.model} (${vehicle.plateNumber})` : booking.vehicleId}
               </dd>
             </div>
+            {!isPending &&
+              !isCancelled &&
+              (booking.assignedDriverName || vehicle?.assignedDriverName || vehicle?.driverName) && (
+                <div className="flex items-center justify-between py-2.5 gap-3">
+                  <dt className="text-slate-500 dark:text-slate-400">{t.common.driver}</dt>
+                  <dd className="flex flex-wrap items-center justify-end gap-2 text-right">
+                    <span className="font-semibold text-[#1E2538] dark:text-slate-100">
+                      {booking.assignedDriverName ||
+                        vehicle?.assignedDriverName ||
+                        vehicle?.driverName}
+                    </span>
+                    <DriverContactButtons
+                      compact
+                      phone={booking.assignedDriverPhone || vehicle?.driverPhone}
+                      viberNumber={booking.assignedDriverViber || vehicle?.driverViber}
+                      driverName={
+                        booking.assignedDriverName ||
+                        vehicle?.assignedDriverName ||
+                        vehicle?.driverName
+                      }
+                      lang={lang}
+                    />
+                  </dd>
+                </div>
+              )}
             <div className="flex items-center justify-between py-2.5 gap-3">
               <dt className="text-slate-500 dark:text-slate-400">{t.ticket.seats}</dt>
               <dd className="font-extrabold text-[#D97706] dark:text-[#FFCE00] text-right">
@@ -258,13 +295,19 @@ export const TicketModal: React.FC<TicketModalProps> = ({
             )}
           </dl>
 
-          {!isPaid && (
+          {isPending ? (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+              {lang === 'my'
+                ? 'သင့်ဘိုကင်သည် Pending အခြေအနေ ဖြစ်ပါသည်။ Admin မှ စစ်ဆေးအတည်ပြုပြီးပါက အော်ဒါကဏ္ဍတွင် အကြောင်းကြားချက် ရရှိပါမည်။'
+                : 'Your booking is Pending review. You will receive a confirmation notification under Orders once Dispatch Admin approves it.'}
+            </div>
+          ) : !isPaid ? (
             <div className="rounded-xl bg-[#FFF6CC]/80 dark:bg-amber-950/40 border border-[#FFCE00]/60 dark:border-amber-800/70 px-3.5 py-2.5 text-xs text-[#1E2538] dark:text-amber-200 leading-relaxed">
               {lang === 'my'
                 ? 'ဤလွှာသည် ငွေတောင်းခံလွှာ (Invoice) ဖြစ်ပါသည်။ ဝန်ထမ်းမှ ငွေပေးချေမှုကို အတည်ပြုပြီးပါက တရားဝင် Paid ပြေစာအဖြစ် Ride History တွင် ပြောင်းလဲပြသပေးပါမည်။'
                 : 'This document is an Invoice. Once staff confirms your payment, it converts into an official Paid Receipt inside your Ride History.'}
             </div>
-          )}
+          ) : null}
 
           {/* Perforated Ticket Tear Line with Side Notches */}
           <div className="relative flex items-center py-1" aria-hidden="true">
