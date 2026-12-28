@@ -4,7 +4,10 @@ import {
   AlertTriangle,
   BadgeCheck,
   CarFront,
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   FileBadge2,
@@ -34,6 +37,8 @@ import {
   validateDriverInput,
 } from '../utils/driverProfile';
 import { ADMIN_PAGE_SIZE, paginateItems } from '../utils/pagination';
+import { firebaseDatabaseId, firebaseProjectId } from '../services/firebase';
+import firestoreRulesText from '../../firestore.rules?raw';
 import { DriverContactButtons } from './DriverContactButtons';
 import { TablePagination } from './TablePagination';
 import type { AdminMutationResult } from './AdminFleetPanel';
@@ -118,6 +123,23 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
   const [busyEmail, setBusyEmail] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
+  const [rulesCopied, setRulesCopied] = useState(false);
+
+  const firebaseRulesConsoleUrl = firebaseProjectId
+    ? `https://console.firebase.google.com/project/${encodeURIComponent(firebaseProjectId)}/firestore/databases/${encodeURIComponent(
+        firebaseDatabaseId === '(default)' ? '-default-' : firebaseDatabaseId
+      )}/rules`
+    : 'https://console.firebase.google.com/';
+
+  const handleCopyRules = async () => {
+    try {
+      await navigator.clipboard.writeText(firestoreRulesText);
+      setRulesCopied(true);
+      setTimeout(() => setRulesCopied(false), 2200);
+    } catch {
+      // Ignore clipboard failures gracefully
+    }
+  };
 
   const vehicleById = useMemo(
     () => new Map(vehicles.map((v) => [v.id, v])),
@@ -1106,12 +1128,44 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
                 </div>
 
                 {formError && (
-                  <p
+                  <div
                     role="alert"
-                    className="text-xs font-bold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/70 rounded-xl px-3.5 py-2.5"
+                    className="space-y-2.5 text-xs font-bold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/70 rounded-xl px-3.5 py-3"
                   >
-                    {formError}
-                  </p>
+                    <p>{formError}</p>
+                    {(formError.toLowerCase().includes('permission') ||
+                      formError.toLowerCase().includes('firestore.rules')) && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyRules()}
+                          className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-[11px] font-bold cursor-pointer"
+                        >
+                          {rulesCopied ? (
+                            <Check className="h-3.5 w-3.5" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          {rulesCopied
+                            ? lang === 'my'
+                              ? 'ကူးယူပြီး'
+                              : 'Copied!'
+                            : lang === 'my'
+                              ? 'firestore.rules ကူးမည်'
+                              : 'Copy firestore.rules'}
+                        </button>
+                        <a
+                          href={firebaseRulesConsoleUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border border-red-300 dark:border-red-700 text-red-700 dark:text-red-200 px-3 py-1.5 text-[11px] font-bold hover:bg-red-100/60 dark:hover:bg-red-900/40"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          {lang === 'my' ? 'Firebase Rules ဖွင့်မည်' : 'Open Firebase Rules'}
+                        </a>
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 <button

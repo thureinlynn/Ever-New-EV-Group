@@ -42,12 +42,21 @@ test('validateStaffAccountInput requires a valid email and at least 6-character 
   });
 });
 
-test('mapStaffProvisionError translates Firebase auth error codes clearly', () => {
+test('mapStaffProvisionError translates Firebase auth and Firestore permission error codes clearly', () => {
   const conflictMsg = mapStaffProvisionError({ code: 'auth/invalid-credential' }, 'en');
   assert.match(conflictMsg, /already exists/i);
 
   const weakMsg = mapStaffProvisionError({ code: 'auth/weak-password' }, 'en');
   assert.match(weakMsg, /6 characters/i);
+
+  const permByCode = mapStaffProvisionError({ code: 'permission-denied' }, 'en');
+  assert.match(permByCode, /firestore\.rules/i);
+
+  const permByMsg = mapStaffProvisionError(
+    new Error('Missing or insufficient permissions.'),
+    'en'
+  );
+  assert.match(permByMsg, /Firebase Console/i);
 });
 
 test('getActiveBookingsForUser returns all active orders sorted newest-first and excludes completed/cancelled', () => {

@@ -1527,7 +1527,8 @@ export const cloudRepository = {
   },
 
   subscribeActiveDriverLocations(
-    onUpdate: (locations: DriverLiveLocation[]) => void
+    onUpdate: (locations: DriverLiveLocation[]) => void,
+    onError?: (err: Error) => void
   ): () => void {
     if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
     return onSnapshot(
@@ -1535,7 +1536,9 @@ export const cloudRepository = {
       (snap) => {
         onUpdate(snap.docs.map((d) => d.data() as DriverLiveLocation));
       },
-      () => {}
+      (err) => {
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
     );
   },
 };

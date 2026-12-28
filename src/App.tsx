@@ -438,13 +438,19 @@ export default function App() {
         (err) => setCloudSyncError(err.message)
       );
 
-      const unsubDrivers = cloudRepository.subscribeDrivers((cloudDrivers) => {
-        setDrivers(cloudDrivers);
-      });
+      const unsubDrivers = cloudRepository.subscribeDrivers(
+        (cloudDrivers) => {
+          setDrivers(cloudDrivers);
+        },
+        (err) => setCloudSyncError(err.message)
+      );
 
-      const unsubLocations = cloudRepository.subscribeActiveDriverLocations((cloudLocs) => {
-        setDriverLocations(cloudLocs);
-      });
+      const unsubLocations = cloudRepository.subscribeActiveDriverLocations(
+        (cloudLocs) => {
+          setDriverLocations(cloudLocs);
+        },
+        (err) => setCloudSyncError(err.message)
+      );
 
       const unsubAdminNotifs = cloudRepository.subscribeAdminNotifications((cloudNotifs) => {
         setExplicitNotifications((prev) => {
@@ -1822,9 +1828,14 @@ export default function App() {
         provisionedUid = provisioned.uid;
         await cloudRepository.saveAdmin(normalizedAdmin);
       } catch (err) {
+        const mapped = mapStaffProvisionError(err, lang);
+        const raw = err instanceof Error ? err.message : String(err);
+        if (raw.toLowerCase().includes('permission')) {
+          setCloudSyncError(mapped);
+        }
         return {
           ok: false,
-          error: mapStaffProvisionError(err, lang),
+          error: mapped,
         };
       }
     } else {
@@ -1945,7 +1956,12 @@ export default function App() {
         };
         await cloudRepository.saveDriver(savedDoc);
       } catch (err) {
-        return { ok: false, error: mapStaffProvisionError(err, lang) };
+        const mapped = mapStaffProvisionError(err, lang);
+        const raw = err instanceof Error ? err.message : String(err);
+        if (raw.toLowerCase().includes('permission')) {
+          setCloudSyncError(mapped);
+        }
+        return { ok: false, error: mapped };
       }
     } else {
       appRepository.saveLocalUser(
@@ -2026,9 +2042,13 @@ export default function App() {
       try {
         await cloudRepository.deleteDriver(emailLower);
       } catch (err) {
+        const msg = formatSyncErr(err, 'Failed to remove driver account.');
+        if (msg.toLowerCase().includes('permission')) {
+          setCloudSyncError(msg);
+        }
         return {
           ok: false,
-          error: formatSyncErr(err, 'Failed to remove driver account.'),
+          error: msg,
         };
       }
     }

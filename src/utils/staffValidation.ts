@@ -80,6 +80,19 @@ export function mapStaffProvisionError(err: unknown, lang: Language = 'en'): str
       : 'Please enter a valid email address.';
   }
 
+  const lowerMsg = rawMessage.toLowerCase();
+  if (
+    code === 'permission-denied' ||
+    code === 'firestore/permission-denied' ||
+    lowerMsg.includes('missing or insufficient permissions') ||
+    lowerMsg.includes('permission-denied') ||
+    lowerMsg.includes('permission_denied')
+  ) {
+    return lang === 'my'
+      ? 'Firestore ခွင့်ပြုချက် မလုံလောက်ပါ (Missing or insufficient permissions)။ "firestore.rules ကူးမည်" ခလုတ်ကို နှိပ်ပြီး Firebase Console → Firestore Database → Rules တွင် Paste & Publish လုပ်ပါ။'
+      : 'Firestore permission denied ("Missing or insufficient permissions"). Click "Copy firestore.rules" and Publish the updated rules in Firebase Console → Firestore Database → Rules.';
+  }
+
   return rawMessage || (lang === 'my' ? 'ဝန်ထမ်းအကောင့် ဖန်တီး၍ မရပါ။' : 'Failed to create staff account.');
 }
 

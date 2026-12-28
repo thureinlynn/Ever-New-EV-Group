@@ -466,7 +466,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
         </header>
       </div>
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 space-y-4 pb-10">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 space-y-4 pb-28">
         {/* License Expiry Warning Banner */}
         {licenseExpiry &&
           (licenseExpiry.severity === 'expired' ||
@@ -533,10 +533,10 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
           </div>
         )}
 
-        {/* Driver Sub-Navigation */}
+        {/* Driver Floating Bottom Navigation Capsule */}
         <nav
           aria-label="Driver navigation"
-          className="grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs"
+          className="fixed bottom-3 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[calc(100%-2rem)] sm:max-w-md z-40 h-16 px-2 rounded-full liquid-glass-yellow grid grid-cols-3 items-center transition-[background-color,box-shadow,border-color] duration-200"
         >
           {(
             [
@@ -544,21 +544,21 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                 key: 'orders',
                 shortLabel: lang === 'my' ? 'ခရီးစဉ်' : 'Dispatches',
                 label: lang === 'my' ? 'ခရီးစဉ်များ' : 'My Dispatches',
-                icon: <ClipboardList className="h-4 w-4 shrink-0" />,
+                icon: <ClipboardList className="h-[18px] w-[18px] shrink-0" />,
                 badge: activeTripBookings.length || assignedBookings.filter((b) => normalizeBookingDispatchStatus(b) === 'assigned').length,
               },
               {
                 key: 'notifications',
                 shortLabel: lang === 'my' ? 'သတိပေး' : 'Alerts',
                 label: lang === 'my' ? 'အကြောင်းကြားချက်' : 'Alerts',
-                icon: <Bell className="h-4 w-4 shrink-0" />,
+                icon: <Bell className="h-[18px] w-[18px] shrink-0" />,
                 badge: unreadNotifs.length,
               },
               {
                 key: 'profile',
                 shortLabel: lang === 'my' ? 'ပရိုဖိုင်' : 'Profile',
                 label: lang === 'my' ? 'ကိုယ်ရေးအချက်အလက်' : 'Driver Profile',
-                icon: <UserRound className="h-4 w-4 shrink-0" />,
+                icon: <UserRound className="h-[18px] w-[18px] shrink-0" />,
               },
             ] as {
               key: DriverTab;
@@ -567,28 +567,37 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
               icon: React.ReactNode;
               badge?: number;
             }[]
-          ).map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setTab(item.key)}
-              aria-current={tab === item.key ? 'page' : undefined}
-              className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl px-2 sm:px-3 text-xs sm:text-sm font-extrabold transition-colors cursor-pointer ${
-                tab === item.key
-                  ? 'bg-[#FFCE00] text-[#1E2538] shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              {item.icon}
-              <span className="sm:hidden whitespace-nowrap">{item.shortLabel}</span>
-              <span className="hidden sm:inline whitespace-nowrap">{item.label}</span>
-              {item.badge && item.badge > 0 ? (
-                <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white tabular-nums shrink-0">
-                  {item.badge}
+          ).map((item) => {
+            const active = tab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setTab(item.key)}
+                aria-current={active ? 'page' : undefined}
+                className={`relative h-12 mx-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all interactive-press cursor-pointer ${
+                  active
+                    ? 'bg-[#1E2538] text-[#FFCE00] shadow-sm'
+                    : 'text-[#111827] hover:bg-white/25'
+                }`}
+              >
+                <span className="relative inline-flex items-center justify-center">
+                  {item.icon}
+                  {item.badge && item.badge > 0 ? (
+                    <span className="absolute -top-1 -right-2.5 h-4 min-w-[16px] rounded-full bg-red-600 px-1 text-[9px] font-extrabold text-white flex items-center justify-center tabular-nums">
+                      {item.badge}
+                    </span>
+                  ) : null}
                 </span>
-              ) : null}
-            </button>
-          ))}
+                <span className="sm:hidden text-[10px] font-extrabold tracking-tight whitespace-nowrap leading-none">
+                  {item.shortLabel}
+                </span>
+                <span className="hidden sm:inline text-[11px] font-extrabold tracking-tight whitespace-nowrap leading-none">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
         </nav>
 
         {/* TAB 1: DISPATCH ORDERS & LIVE GPS */}
