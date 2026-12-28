@@ -11,7 +11,6 @@ import {
   Clock,
   Loader2,
   MapPin,
-  Phone,
   ShieldCheck,
   Users,
   X,
@@ -60,7 +59,6 @@ import { REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
 import { DEFAULT_PAYMENT_METHOD } from '../constants/payments';
 import { isFirebaseConfigured } from '../services/firebase';
 import { CorridorMapHero } from './CorridorMapHero';
-import { DriverContactButtons } from './DriverContactButtons';
 import { PaymentMethodSelector } from './PaymentMethodSelector';
 import { VehicleCardImage } from './VehicleCardImage';
 
@@ -767,32 +765,6 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                       )}
                     </div>
                   )}
-
-                  {/* Driver info + direct Call / Viber */}
-                  <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-slate-400 dark:text-slate-500">{t.common.driver}</span>
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <span className="font-semibold text-[#1E2538] dark:text-white inline-flex items-center gap-1 truncate">
-                        {vehicle.assignedDriverName || vehicle.driverName}
-                        {vehicle.driverPhone && (
-                          <>
-                            {' · '}
-                            <Phone className="h-3 w-3 text-slate-400" />
-                            <span className="tabular-nums">{vehicle.driverPhone}</span>
-                          </>
-                        )}
-                      </span>
-                      {vehicle.driverPhone && (
-                        <DriverContactButtons
-                          compact
-                          phone={vehicle.driverPhone}
-                          viberNumber={vehicle.driverViber}
-                          driverName={vehicle.assignedDriverName || vehicle.driverName}
-                          lang={lang}
-                        />
-                      )}
-                    </div>
-                  </div>
                 </div>
 
                 <div className="pt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">

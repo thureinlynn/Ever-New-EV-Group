@@ -7,6 +7,8 @@ import {
   CarFront,
   CheckCheck,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   Clock,
   Globe,
@@ -59,6 +61,7 @@ import {
   formatLicenseCountdownBannerText,
   formatTelHref,
 } from '../utils/driverProfile';
+import { paginateItems } from '../utils/pagination';
 import { BrandLogo } from './BrandLogo';
 import { DriverContactButtons } from './DriverContactButtons';
 import type { AdminMutationResult } from './AdminFleetPanel';
@@ -68,7 +71,9 @@ const LiveTrackingMap = lazy(() =>
 );
 
 type DriverTab = 'orders' | 'payments' | 'notifications' | 'profile';
+type OrdersPageTab = 'active' | 'finished';
 type PaymentHistoryFilter = 'all' | 'cash' | 'digital' | 'clearance';
+const DRIVER_FINISHED_PAGE_SIZE = 10;
 
 interface DriverDashboardViewProps {
   currentUser: UserProfile;
@@ -175,6 +180,8 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
   onMarkAllNotificationsRead,
 }) => {
   const [tab, setTab] = useState<DriverTab>('orders');
+  const [ordersPageTab, setOrdersPageTab] = useState<OrdersPageTab>('active');
+  const [finishedPage, setFinishedPage] = useState(1);
   const [paymentFilter, setPaymentFilter] = useState<PaymentHistoryFilter>('all');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [gpsActive, setGpsActive] = useState(false);
@@ -227,16 +234,39 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
       });
   }, [bookings, driverScopeProfile, vehicles]);
 
-  const activeTripBookings = useMemo(
+  const unfinishedBookings = useMemo(
     () =>
-      assignedBookings.filter((b) => {
-        const ds = normalizeBookingDispatchStatus(b);
-        return ds === 'en_route_pickup' || ds === 'picked_up';
-      }),
+      assignedBookings.filter(
+        (b) => normalizeBookingDispatchStatus(b) !== 'completed'
+      ),
     [assignedBookings]
   );
 
-  const primaryActiveTrip = activeTripBookings[0] ?? assignedBookings[0] ?? null;
+  const finishedBookings = useMemo(
+    () =>
+      assignedBookings
+        .filter((b) => normalizeBookingDispatchStatus(b) === 'completed')
+        .sort((a, b) =>
+          (b.completedAt ?? b.createdAt).localeCompare(a.completedAt ?? a.createdAt)
+        ),
+    [assignedBookings]
+  );
+
+  const paginatedFinished = useMemo(
+    () => paginateItems(finishedBookings, finishedPage, DRIVER_FINISHED_PAGE_SIZE),
+    [finishedBookings, finishedPage]
+  );
+
+  const activeTripBookings = useMemo(
+    () =>
+      unfinishedBookings.filter((b) => {
+        const ds = normalizeBookingDispatchStatus(b);
+        return ds === 'en_route_pickup' || ds === 'picked_up';
+      }),
+    [unfinishedBookings]
+  );
+
+  const primaryActiveTrip = activeTripBookings[0] ?? unfinishedBookings[0] ?? null;
 
   const assignedVehicle = useMemo(() => {
     if (driverProfile?.assignedVehicleId) {
@@ -439,8 +469,10 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
     : null;
 
   const mapBooking =
-    assignedBookings.find((b) => b.id === selectedMapBookingId) ??
-    primaryActiveTrip;
+    ordersPageTab === 'finished'
+      ? finishedBookings.find((b) => b.id === selectedMapBookingId) ?? null
+      : unfinishedBookings.find((b) => b.id === selectedMapBookingId) ??
+        primaryActiveTrip;
   const mapGeo = mapBooking ? resolveBookingRouteGeo(mapBooking) : null;
 
   return (
@@ -598,7 +630,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                 icon: <ClipboardList className="h-[18px] w-[18px] shrink-0" />,
                 badge:
                   activeTripBookings.length ||
-                  assignedBookings.filter(
+                  unfinishedBookings.filter(
                     (b) => normalizeBookingDispatchStatus(b) === 'assigned'
                   ).length,
               },
@@ -676,36 +708,65 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
         {/* TAB 1: DISPATCH ORDERS & LIVE GPS */}
         {tab === 'orders' && (
           <div className="space-y-4">
-            {/* GPS Stream Status Bar */}
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2">
-                <Radio
-                  className={`h-4 w-4 ${
-                    gpsActive
-                      ? 'text-emerald-500 animate-pulse'
-                      : 'text-slate-400'
+            {/* Active (Unfinished) vs Finished Sub-Page Switcher */}
+            <div
+              role="tablist"
+              aria-label={lang === 'my' ? 'ခရီးစဉ် အမျိုးအစားများ' : 'Dispatch pages'}
+              className="grid grid-cols-2 gap-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-1.5 shadow-2xs"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ordersPageTab === 'active'}
+                data-testid="driver-orders-tab-active"
+                onClick={() => {
+                  setOrdersPageTab('active');
+                  setSelectedMapBookingId(null);
+                }}
+                className={`min-h-[42px] rounded-xl px-3 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                  ordersPageTab === 'active'
+                    ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span>{lang === 'my' ? 'မပြီးသေးသော ခရီးစဉ်' : 'Active'}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                    ordersPageTab === 'active'
+                      ? 'bg-[#FFCE00] text-[#1E2538]'
+                      : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                   }`}
-                />
-                <span className="font-bold text-[#1E2538] dark:text-white">
-                  {gpsActive
-                    ? lang === 'my'
-                      ? 'Live GPS တည်နေရာ ပေးပို့နေသည်'
-                      : 'Live GPS Tracking Active'
-                    : lang === 'my'
-                      ? 'ခရီးစဉ် Accept နှိပ်ပြီးပါက Live GPS အလိုအလျောက် ပွင့်ပါမည်'
-                      : 'Live GPS activates automatically during active pickup/trip'}
+                >
+                  {unfinishedBookings.length}
                 </span>
-              </div>
-              {liveLocation && (
-                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                  {liveLocation.lat.toFixed(4)}, {liveLocation.lng.toFixed(4)}
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ordersPageTab === 'finished'}
+                data-testid="driver-orders-tab-finished"
+                onClick={() => {
+                  setOrdersPageTab('finished');
+                  setSelectedMapBookingId(null);
+                }}
+                className={`min-h-[42px] rounded-xl px-3 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                  ordersPageTab === 'finished'
+                    ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span>{lang === 'my' ? 'ပြီးဆုံးပြီး ခရီးစဉ်' : 'Finished'}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                    ordersPageTab === 'finished'
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {finishedBookings.length}
                 </span>
-              )}
-              {gpsError && (
-                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                  {gpsError}
-                </span>
-              )}
+              </button>
             </div>
 
             {actionError && (
@@ -717,238 +778,384 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
               </div>
             )}
 
-            {/* Live Route Map for Selected/Active Dispatch */}
-            {mapBooking && mapGeo && (
-              <Suspense
-                fallback={
-                  <div className="h-56 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 animate-pulse" />
+            <div className="relative">
+              {/* Layer 1: Sticky Live Route Map (stays pinned underneath as orders scroll up over it) */}
+              {mapBooking && mapGeo && (
+                <div
+                  data-testid="driver-sticky-route-map"
+                  className="sticky top-[74px] sm:top-[82px] z-0 rounded-t-3xl overflow-hidden shadow-[0_12px_32px_-12px_rgba(15,23,42,0.14)]"
+                >
+                  <Suspense
+                    fallback={
+                      <div className="h-60 sm:h-72 rounded-t-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 animate-pulse" />
+                    }
+                  >
+                    <LiveTrackingMap
+                      origin={mapGeo.origin}
+                      destination={mapGeo.destination}
+                      liveLocation={liveLocation}
+                      driverName={driverProfile?.fullName ?? currentUser.displayName}
+                      plateNumber={
+                        vehicleMap.get(mapBooking.vehicleId)?.plateNumber ??
+                        assignedVehicle?.plateNumber
+                      }
+                      lang={lang}
+                      heightClass="h-56 sm:h-64"
+                      badgeBottomClass="bottom-7"
+                    />
+                  </Suspense>
+                </div>
+              )}
+
+              {/* Layer 2: Slide-Over Orders Sheet (glides over the sticky map when scrolling up) */}
+              <div
+                data-testid="driver-orders-sheet"
+                className={
+                  mapBooking && mapGeo
+                    ? 'relative z-10 -mt-5 rounded-t-3xl bg-[#F5F6FA] dark:bg-[#0B101B] pt-3 pb-4 shadow-[0_-12px_30px_-12px_rgba(15,23,42,0.28)] border-t border-slate-200/80 dark:border-slate-800 space-y-3.5'
+                    : 'space-y-3.5'
                 }
               >
-                <LiveTrackingMap
-                  origin={mapGeo.origin}
-                  destination={mapGeo.destination}
-                  liveLocation={liveLocation}
-                  driverName={driverProfile?.fullName ?? currentUser.displayName}
-                  plateNumber={
-                    vehicleMap.get(mapBooking.vehicleId)?.plateNumber ??
-                    assignedVehicle?.plateNumber
-                  }
-                  lang={lang}
-                />
-              </Suspense>
-            )}
+                {mapBooking && mapGeo && (
+                  <div
+                    aria-hidden="true"
+                    className="mx-auto h-1.5 w-11 rounded-full bg-slate-300 dark:bg-slate-700"
+                  />
+                )}
 
-            {assignedBookings.length === 0 ? (
-              <div className="rounded-3xl bg-white dark:bg-slate-900 border border-dashed border-slate-200 dark:border-slate-700 p-8 text-center space-y-2">
-                <CarFront className="h-9 w-9 text-slate-300 dark:text-slate-600 mx-auto" />
-                <p className="text-sm font-extrabold text-[#1E2538] dark:text-white">
-                  {lang === 'my'
-                    ? 'တာဝန်ပေးထားသော ခရီးစဉ် မရှိသေးပါ'
-                    : 'No assigned orders in your queue yet'}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {lang === 'my'
-                    ? 'Admin မှ ဘိုကင်အတည်ပြုပြီး သင့်ထံ တာဝန်ပေးသည့်အခါ ဤနေရာတွင် ချက်ချင်းပေါ်လာပါမည်။'
-                    : 'New confirmed dispatches assigned to you by Admin will appear here immediately.'}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3.5" data-testid="driver-orders-list">
-                {assignedBookings.map((booking) => {
-                  const veh = vehicleMap.get(booking.vehicleId);
-                  const ds = normalizeBookingDispatchStatus(booking);
-                  const badge = DISPATCH_BADGE[ds];
-                  const isBusy = busyBookingId === booking.id;
-                  const passengerTel = formatTelHref(booking.passengerPhone);
-                  const seatCodes =
-                    booking.type === 'charter'
-                      ? t.ticket.wholeCar
-                      : booking.seatIds
-                          .map((id) =>
-                            veh
-                              ? getSeatLayout(veh.layout).find((s) => s.id === id)
-                                  ?.code ?? id
-                              : id
-                          )
-                          .join(', ');
+                {/* GPS Stream Status Bar (shown on Active page) */}
+                {ordersPageTab === 'active' && (
+                  <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <Radio
+                        className={`h-4 w-4 ${
+                          gpsActive
+                            ? 'text-emerald-500 animate-pulse'
+                            : 'text-slate-400'
+                        }`}
+                      />
+                      <span className="font-bold text-[#1E2538] dark:text-white">
+                        {gpsActive
+                          ? lang === 'my'
+                            ? 'Live GPS တည်နေရာ ပေးပို့နေသည်'
+                            : 'Live GPS Tracking Active'
+                          : lang === 'my'
+                            ? 'ခရီးစဉ် Accept နှိပ်ပြီးပါက Live GPS အလိုအလျောက် ပွင့်ပါမည်'
+                            : 'Live GPS activates automatically during active pickup/trip'}
+                      </span>
+                    </div>
+                    {liveLocation && (
+                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        {liveLocation.lat.toFixed(4)}, {liveLocation.lng.toFixed(4)}
+                      </span>
+                    )}
+                    {gpsError && (
+                      <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                        {gpsError}
+                      </span>
+                    )}
+                  </div>
+                )}
 
-                  return (
-                    <article
-                      key={booking.id}
-                      data-testid={`driver-order-${booking.referenceCode}`}
-                      className="rounded-3xl bg-white dark:bg-[#131B2E] border border-slate-200/80 dark:border-slate-800 shadow-[0_10px_28px_-12px_rgba(15,23,42,0.09)] p-4 sm:p-5 space-y-3.5"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-extrabold text-red-600 dark:text-[#FFCE00]">
-                              {booking.referenceCode}
-                            </span>
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${badge.classes}`}
-                            >
-                              {lang === 'my' ? badge.my : badge.en}
-                            </span>
-                            <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                              {seatCodes}
-                            </span>
+                {(ordersPageTab === 'active'
+                  ? unfinishedBookings.length === 0
+                  : finishedBookings.length === 0) ? (
+                  <div className="rounded-3xl bg-white dark:bg-slate-900 border border-dashed border-slate-200 dark:border-slate-700 p-8 text-center space-y-2.5">
+                    {ordersPageTab === 'active' ? (
+                      <>
+                        <CarFront className="h-9 w-9 text-slate-300 dark:text-slate-600 mx-auto" />
+                        <p className="text-sm font-extrabold text-[#1E2538] dark:text-white">
+                          {lang === 'my'
+                            ? finishedBookings.length > 0
+                              ? 'လက်ရှိ မပြီးသေးသော ခရီးစဉ် မရှိပါ'
+                              : 'တာဝန်ပေးထားသော ခရီးစဉ် မရှိသေးပါ'
+                            : finishedBookings.length > 0
+                              ? 'No unfinished orders right now'
+                              : 'No assigned orders in your queue yet'}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {lang === 'my'
+                            ? 'Admin မှ ဘိုကင်အတည်ပြုပြီး သင့်ထံ တာဝန်ပေးသည့်အခါ ဤနေရာတွင် ချက်ချင်းပေါ်လာပါမည်။'
+                            : 'New confirmed dispatches assigned to you by Admin will appear here immediately.'}
+                        </p>
+                        {finishedBookings.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOrdersPageTab('finished');
+                              setSelectedMapBookingId(null);
+                            }}
+                            className="mt-1 min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-4 text-xs font-extrabold text-[#1E2538] dark:text-[#FFCE00] cursor-pointer"
+                          >
+                            <BadgeCheck className="h-3.5 w-3.5" />
+                            {lang === 'my'
+                              ? `ပြီးဆုံးပြီး ခရီးစဉ် (${finishedBookings.length}) ကြည့်ရန်`
+                              : `View Finished Trips (${finishedBookings.length})`}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <BadgeCheck className="h-9 w-9 text-slate-300 dark:text-slate-600 mx-auto" />
+                        <p className="text-sm font-extrabold text-[#1E2538] dark:text-white">
+                          {lang === 'my'
+                            ? 'ပြီးဆုံးပြီး ခရီးစဉ် မရှိသေးပါ'
+                            : 'No finished trips yet'}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {lang === 'my'
+                            ? 'ခရီးစဉ် Finish နှိပ်ပြီးပါက ဤစာမျက်နှာတွင် သိမ်းဆည်းပြသပါမည်။'
+                            : 'Completed trips will move to this page automatically after you tap Finish.'}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    className="space-y-3.5"
+                    data-testid={
+                      ordersPageTab === 'active'
+                        ? 'driver-orders-list'
+                        : 'driver-finished-orders-list'
+                    }
+                  >
+                    {(ordersPageTab === 'active'
+                      ? unfinishedBookings
+                      : paginatedFinished.items
+                    ).map((booking) => {
+                      const veh = vehicleMap.get(booking.vehicleId);
+                      const ds = normalizeBookingDispatchStatus(booking);
+                      const badge = DISPATCH_BADGE[ds];
+                      const isBusy = busyBookingId === booking.id;
+                      const passengerTel = formatTelHref(booking.passengerPhone);
+                      const seatCodes =
+                        booking.type === 'charter'
+                          ? t.ticket.wholeCar
+                          : booking.seatIds
+                              .map((id) =>
+                                veh
+                                  ? getSeatLayout(veh.layout).find((s) => s.id === id)
+                                      ?.code ?? id
+                                  : id
+                              )
+                              .join(', ');
+
+                      return (
+                        <article
+                          key={booking.id}
+                          data-testid={`driver-order-${booking.referenceCode}`}
+                          className="rounded-3xl bg-white dark:bg-[#131B2E] border border-slate-200/80 dark:border-slate-800 shadow-[0_10px_28px_-12px_rgba(15,23,42,0.09)] p-4 sm:p-5 space-y-3.5"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-xs font-extrabold text-red-600 dark:text-[#FFCE00]">
+                                  {booking.referenceCode}
+                                </span>
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${badge.classes}`}
+                                >
+                                  {lang === 'my' ? badge.my : badge.en}
+                                </span>
+                                <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                  {seatCodes}
+                                </span>
+                              </div>
+                              <h2 className="font-display text-base sm:text-lg font-extrabold text-[#1E2538] dark:text-white">
+                                {getRouteLabel(booking.route, lang)}
+                              </h2>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                                {booking.date} · {formatTimeDisplay(booking.time)}
+                                {veh ? ` · ${veh.name} (${veh.plateNumber})` : ''}
+                              </p>
+                            </div>
+
+                            <div className="text-right">
+                              <span className="font-mono text-base font-extrabold text-[#1E2538] dark:text-[#FFCE00] tabular-nums block">
+                                {formatMmk(booking.totalFareMmk)}
+                              </span>
+                              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                {booking.paymentMethod} ·{' '}
+                                {booking.paymentStatus === 'paid'
+                                  ? t.ticket.statusPaid
+                                  : t.ticket.statusUnpaid}
+                              </span>
+                            </div>
                           </div>
-                          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#1E2538] dark:text-white">
-                            {getRouteLabel(booking.route, lang)}
-                          </h2>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                            {booking.date} · {formatTimeDisplay(booking.time)}
-                            {veh ? ` · ${veh.name} (${veh.plateNumber})` : ''}
-                          </p>
-                        </div>
 
-                        <div className="text-right">
-                          <span className="font-mono text-base font-extrabold text-[#1E2538] dark:text-[#FFCE00] tabular-nums block">
-                            {formatMmk(booking.totalFareMmk)}
-                          </span>
-                          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                            {booking.paymentMethod} ·{' '}
-                            {booking.paymentStatus === 'paid'
-                              ? t.ticket.statusPaid
-                              : t.ticket.statusUnpaid}
-                          </span>
-                        </div>
-                      </div>
+                          {/* Passenger & Pickup/Dropoff Box */}
+                          <div className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/70 p-3.5 space-y-2 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                                  {t.ticket.passenger}
+                                </span>
+                                <span className="text-sm font-extrabold text-[#1E2538] dark:text-white">
+                                  {booking.passengerName}
+                                </span>
+                              </div>
+                              {passengerTel && (
+                                <a
+                                  href={passengerTel}
+                                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 text-xs font-extrabold text-white interactive-press"
+                                >
+                                  <PhoneCall className="h-3.5 w-3.5" />
+                                  {booking.passengerPhone}
+                                </a>
+                              )}
+                            </div>
 
-                      {/* Passenger & Pickup/Dropoff Box */}
-                      <div className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/70 p-3.5 space-y-2 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                              {t.ticket.passenger}
-                            </span>
-                            <span className="text-sm font-extrabold text-[#1E2538] dark:text-white">
-                              {booking.passengerName}
-                            </span>
+                            <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700/70 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <p className="flex items-start gap-1.5 text-slate-700 dark:text-slate-200">
+                                <MapPin className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
+                                <span>
+                                  <strong className="block text-[10px] uppercase text-slate-400">
+                                    {lang === 'my' ? 'ကြိုရမည့်နေရာ' : 'Pickup'}
+                                  </strong>
+                                  {booking.pickupPoint}
+                                </span>
+                              </p>
+                              <p className="flex items-start gap-1.5 text-slate-700 dark:text-slate-200">
+                                <Navigation className="h-3.5 w-3.5 text-amber-600 mt-0.5 shrink-0" />
+                                <span>
+                                  <strong className="block text-[10px] uppercase text-slate-400">
+                                    {lang === 'my' ? 'ပို့ရမည့်နေရာ' : 'Dropoff'}
+                                  </strong>
+                                  {booking.dropoffPoint}
+                                </span>
+                              </p>
+                            </div>
                           </div>
-                          {passengerTel && (
-                            <a
-                              href={passengerTel}
-                              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 text-xs font-extrabold text-white interactive-press"
+
+                          {/* Timestamps */}
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            {booking.assignedAt && (
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3 w-3" />
+                                Assigned {new Date(booking.assignedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            )}
+                            {booking.acceptedAt && (
+                              <span>
+                                Accepted {new Date(booking.acceptedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            )}
+                            {booking.pickedUpAt && (
+                              <span>
+                                Picked Up {new Date(booking.pickedUpAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            )}
+                            {booking.completedAt && (
+                              <span>
+                                Finished {new Date(booking.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Action Buttons (>= 46px tall mobile touch targets) */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedMapBookingId(booking.id);
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                              }}
+                              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-3.5 text-xs font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer"
                             >
-                              <PhoneCall className="h-3.5 w-3.5" />
-                              {booking.passengerPhone}
-                            </a>
-                          )}
-                        </div>
+                              <Navigation className="h-3.5 w-3.5" />
+                              {lang === 'my' ? 'မြေပုံကြည့်' : 'Show Route Map'}
+                            </button>
 
-                        <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700/70 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <p className="flex items-start gap-1.5 text-slate-700 dark:text-slate-200">
-                            <MapPin className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                            <span>
-                              <strong className="block text-[10px] uppercase text-slate-400">
-                                {lang === 'my' ? 'ကြိုရမည့်နေရာ' : 'Pickup'}
-                              </strong>
-                              {booking.pickupPoint}
-                            </span>
-                          </p>
-                          <p className="flex items-start gap-1.5 text-slate-700 dark:text-slate-200">
-                            <Navigation className="h-3.5 w-3.5 text-amber-600 mt-0.5 shrink-0" />
-                            <span>
-                              <strong className="block text-[10px] uppercase text-slate-400">
-                                {lang === 'my' ? 'ပို့ရမည့်နေရာ' : 'Dropoff'}
-                              </strong>
-                              {booking.dropoffPoint}
-                            </span>
-                          </p>
-                        </div>
-                      </div>
+                            {(ds === 'assigned' || ds === 'unassigned') && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                data-testid={`driver-accept-${booking.referenceCode}`}
+                                onClick={() =>
+                                  void handleDispatchAction(booking, 'en_route_pickup')
+                                }
+                                className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-60 px-5 text-sm font-extrabold text-[#1E2538] shadow-xs cursor-pointer interactive-press"
+                              >
+                                <CheckCircle2 className="h-4 w-4" />
+                                {lang === 'my'
+                                  ? 'Accept · သွားကြိုမည်'
+                                  : 'Accept · Going to Pick Up'}
+                              </button>
+                            )}
 
-                      {/* Timestamps */}
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                        {booking.assignedAt && (
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3 w-3" />
-                            Assigned {new Date(booking.assignedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        )}
-                        {booking.acceptedAt && (
-                          <span>
-                            Accepted {new Date(booking.acceptedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        )}
-                        {booking.pickedUpAt && (
-                          <span>
-                            Picked Up {new Date(booking.pickedUpAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        )}
-                        {booking.completedAt && (
-                          <span>
-                            Finished {new Date(booking.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        )}
-                      </div>
+                            {ds === 'en_route_pickup' && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                data-testid={`driver-pickup-${booking.referenceCode}`}
+                                onClick={() =>
+                                  void handleDispatchAction(booking, 'picked_up')
+                                }
+                                className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 px-5 text-sm font-extrabold text-white shadow-xs cursor-pointer interactive-press"
+                              >
+                                <UserRound className="h-4 w-4" />
+                                {lang === 'my'
+                                  ? 'Pick Up · ခရီးသည်ကြိုပြီး'
+                                  : 'Pick Up Passenger'}
+                              </button>
+                            )}
 
-                      {/* Action Buttons (>= 46px tall mobile touch targets) */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                            {ds === 'picked_up' && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                data-testid={`driver-finish-${booking.referenceCode}`}
+                                onClick={() =>
+                                  void handleDispatchAction(booking, 'completed')
+                                }
+                                className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-5 text-sm font-extrabold text-white shadow-xs cursor-pointer interactive-press"
+                              >
+                                <BadgeCheck className="h-4 w-4" />
+                                {lang === 'my' ? 'Finish · ခရီးစဉ်ပြီးဆုံး' : 'Finish Trip'}
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+
+                    {ordersPageTab === 'finished' && paginatedFinished.totalPages > 1 && (
+                      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 flex items-center justify-between gap-3">
                         <button
                           type="button"
-                          onClick={() => setSelectedMapBookingId(booking.id)}
-                          className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-3.5 text-xs font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer"
+                          disabled={!paginatedFinished.hasPrev}
+                          onClick={() => setFinishedPage((p) => Math.max(1, p - 1))}
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 px-3 text-xs font-extrabold text-[#1E2538] dark:text-slate-200 cursor-pointer disabled:cursor-not-allowed"
                         >
-                          <Navigation className="h-3.5 w-3.5" />
-                          {lang === 'my' ? 'မြေပုံကြည့်' : 'Show Route Map'}
+                          <ChevronLeft className="h-4 w-4" />
+                          {lang === 'my' ? 'ရှေ့သို့' : 'Prev'}
                         </button>
-
-                        {(ds === 'assigned' || ds === 'unassigned') && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            data-testid={`driver-accept-${booking.referenceCode}`}
-                            onClick={() =>
-                              void handleDispatchAction(booking, 'en_route_pickup')
-                            }
-                            className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-60 px-5 text-sm font-extrabold text-[#1E2538] shadow-xs cursor-pointer interactive-press"
-                          >
-                            <CheckCircle2 className="h-4 w-4" />
-                            {lang === 'my'
-                              ? 'Accept · သွားကြိုမည်'
-                              : 'Accept · Going to Pick Up'}
-                          </button>
-                        )}
-
-                        {ds === 'en_route_pickup' && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            data-testid={`driver-pickup-${booking.referenceCode}`}
-                            onClick={() =>
-                              void handleDispatchAction(booking, 'picked_up')
-                            }
-                            className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 px-5 text-sm font-extrabold text-white shadow-xs cursor-pointer interactive-press"
-                          >
-                            <UserRound className="h-4 w-4" />
-                            {lang === 'my'
-                              ? 'Pick Up · ခရီးသည်ကြိုပြီး'
-                              : 'Pick Up Passenger'}
-                          </button>
-                        )}
-
-                        {ds === 'picked_up' && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            data-testid={`driver-finish-${booking.referenceCode}`}
-                            onClick={() =>
-                              void handleDispatchAction(booking, 'completed')
-                            }
-                            className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-5 text-sm font-extrabold text-white shadow-xs cursor-pointer interactive-press"
-                          >
-                            <BadgeCheck className="h-4 w-4" />
-                            {lang === 'my' ? 'Finish · ခရီးစဉ်ပြီးဆုံး' : 'Finish Trip'}
-                          </button>
-                        )}
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                          {paginatedFinished.startIndex}–{paginatedFinished.endIndex} /{' '}
+                          {paginatedFinished.totalItems} ·{' '}
+                          {lang === 'my'
+                            ? `စာမျက်နှာ ${paginatedFinished.page}/${paginatedFinished.totalPages}`
+                            : `Page ${paginatedFinished.page}/${paginatedFinished.totalPages}`}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={!paginatedFinished.hasNext}
+                          onClick={() =>
+                            setFinishedPage((p) =>
+                              Math.min(paginatedFinished.totalPages, p + 1)
+                            )
+                          }
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 px-3 text-xs font-extrabold text-[#1E2538] dark:text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          {lang === 'my' ? 'နောက်သို့' : 'Next'}
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
                       </div>
-                    </article>
-                  );
-                })}
+                    )}
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </div>
         )}
 

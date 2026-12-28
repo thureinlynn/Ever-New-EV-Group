@@ -11,6 +11,7 @@ interface LiveTrackingMapProps {
   plateNumber?: string;
   lang: Language;
   heightClass?: string;
+  badgeBottomClass?: string;
 }
 
 const FREE_RASTER_STYLE = {
@@ -54,6 +55,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
   plateNumber,
   lang,
   heightClass = 'h-56 sm:h-64',
+  badgeBottomClass = 'bottom-2',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import('maplibre-gl').Map | null>(null);
@@ -299,7 +301,7 @@ export const LiveTrackingMap: React.FC<LiveTrackingMapProps> = ({
         )}
 
         {/* Lightweight coordinates bar */}
-        <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2">
+        <div className={`pointer-events-none absolute ${badgeBottomClass} left-2 right-2 flex flex-wrap items-center justify-between gap-2`}>
           <div className="pointer-events-auto inline-flex items-center gap-1.5 rounded-xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-xs border border-slate-200/80 dark:border-slate-700 px-2.5 py-1 text-[10px] font-mono font-bold text-[#1E2538] dark:text-slate-100 shadow-xs tabular-nums">
             <Navigation className="h-3 w-3 text-[#D97706] dark:text-[#FFCE00]" />
             {liveLocation ? (
