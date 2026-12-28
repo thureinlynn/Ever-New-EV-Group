@@ -636,6 +636,40 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   </div>
                 </div>
 
+                {/* Call-ahead confirmation reminder for Pending bookings */}
+                {activeBooking.status === 'Pending' && (() => {
+                  const driverName =
+                    activeBooking.assignedDriverName || activeVehicle?.driverName;
+                  const driverPhone =
+                    activeBooking.assignedDriverPhone || activeVehicle?.driverPhone;
+                  const driverViber =
+                    activeBooking.assignedDriverViber || activeVehicle?.driverViber;
+                  return (
+                    <div
+                      data-testid="orders-pending-call-ahead"
+                      className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-100"
+                    >
+                      <p className="min-w-0 leading-relaxed">
+                        <strong className="text-amber-900 dark:text-[#FFCE00]">
+                          {lang === 'my' ? 'ကြိုတင်ဖုန်းဆက်အတည်ပြုပါ:' : 'Call ahead to confirm:'}
+                        </strong>{' '}
+                        {lang === 'my'
+                          ? `ဘိုကင်ကုဒ် ${activeBooking.referenceCode} ကို ပြောပြ၍ အမြန်အတည်ပြုနိုင်ပါသည်။`
+                          : `Quote ${activeBooking.referenceCode} to confirm your trip faster.`}
+                      </p>
+                      {driverPhone && (
+                        <DriverContactButtons
+                          phone={driverPhone}
+                          viberNumber={driverViber}
+                          driverName={driverName}
+                          lang={lang}
+                          compact
+                        />
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* Assigned Driver Contact & Live Map Toggle (for Confirmed / Picked Up trips) */}
                 {activeBooking.status !== 'Pending' && (() => {
                   const driverName =

@@ -57,7 +57,11 @@ import {
   mapStaffProvisionError,
   validateStaffAccountInput,
 } from './utils/staffValidation';
-import { resolveIsAdminUser, sanitizeInitialSession } from './utils/authSafety';
+import {
+  resolveIsAdminUser,
+  sanitizeInitialSession,
+  shouldAttachCloudListeners,
+} from './utils/authSafety';
 import {
   findDriverForUser,
   isDriverRoleUser,
@@ -177,6 +181,10 @@ export default function App() {
   const cloudTripsSyncedRef = useRef(false);
   const catalogHasErrorRef = useRef(false);
   const [catalogSyncNonce, setCatalogSyncNonce] = useState(0);
+  const [cloudSyncNonce, setCloudSyncNonce] = useState(0);
+  const [firebaseAuthUid, setFirebaseAuthUid] = useState<string | null>(() =>
+    cloudRepository.getCurrentAuthUid()
+  );
   const [isCloudCatalogEmpty, setIsCloudCatalogEmpty] = useState(false);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [carsSyncError, setCarsSyncError] = useState<string | null>(null);
@@ -388,11 +396,14 @@ export default function App() {
     const unsubAuth = cloudRepository.subscribeAuth((fbUser) => {
       if (!fbUser) {
         appRepository.clearUserSession();
+        setFirebaseAuthUid(null);
         setCloudAdminsSynced(false);
         setCurrentUser(null);
         setAdminOpen(false);
         return;
       }
+
+      setFirebaseAuthUid(fbUser.uid);
 
       if (catalogHasErrorRef.current) {
         catalogHasErrorRef.current = false;
@@ -421,7 +432,14 @@ export default function App() {
 
   // Real-time role-scoped Firestore subscriptions (Admin / Driver / Customer)
   useEffect(() => {
-    if (!cloudRepository.isEnabled() || !currentUser || currentUser.provider === 'demo') {
+    if (
+      !currentUser ||
+      !shouldAttachCloudListeners({
+        isCloudEnabled: cloudRepository.isEnabled(),
+        currentUser,
+        firebaseAuthUid,
+      })
+    ) {
       return;
     }
 
@@ -606,6 +624,8 @@ export default function App() {
       unsubUserNotifs();
     };
   }, [
+    firebaseAuthUid,
+    cloudSyncNonce,
     currentUser?.uid,
     currentUser?.email,
     currentUser?.role,
@@ -1088,9 +1108,19 @@ export default function App() {
 
     setSelectedTripId(null);
     setTicketModalState({ booking, mode: 'confirmed' });
-    pushNotification(
-      buildAdminBookingNotification(booking, vehicle, currentUser.uid, booking.createdAt)
+    const adminNotif = buildAdminBookingNotification(
+      booking,
+      vehicle,
+      currentUser.uid,
+      booking.createdAt
     );
+    setExplicitNotifications((prev) => [
+      adminNotif,
+      ...prev.filter((item) => item.id !== adminNotif.id),
+    ]);
+    if (cloudRepository.isEnabled() && currentUser.provider !== 'demo') {
+      await cloudRepository.saveNotification(adminNotif);
+    }
     return { ok: true };
   };
 
@@ -1213,14 +1243,19 @@ export default function App() {
     }));
 
     setTicketModalState({ booking, mode: 'confirmed' });
-    pushNotification(
-      buildAdminBookingNotification(
-        booking,
-        payload.vehicle,
-        currentUser.uid,
-        booking.createdAt
-      )
+    const adminNotif = buildAdminBookingNotification(
+      booking,
+      payload.vehicle,
+      currentUser.uid,
+      booking.createdAt
     );
+    setExplicitNotifications((prev) => [
+      adminNotif,
+      ...prev.filter((item) => item.id !== adminNotif.id),
+    ]);
+    if (cloudRepository.isEnabled() && currentUser.provider !== 'demo') {
+      await cloudRepository.saveNotification(adminNotif);
+    }
     return { ok: true };
   };
 
@@ -2678,6 +2713,7 @@ export default function App() {
                   setCarsSyncError(null);
                   setTripsSyncError(null);
                   setCatalogSyncNonce((n) => n + 1);
+                  setCloudSyncNonce((n) => n + 1);
                 }}
                 onBackToProfile={() => {
                   setAdminOpen(false);

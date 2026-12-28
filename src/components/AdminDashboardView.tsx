@@ -83,7 +83,6 @@ import { AdminSeatSalesPanel } from './AdminSeatSalesPanel';
 import { AdminTripsPanel } from './AdminTripsPanel';
 import { CarSeatIcon } from './CarSeatIcon';
 import { ConfirmModal } from './ConfirmModal';
-import { DriverContactButtons } from './DriverContactButtons';
 import { TablePagination } from './TablePagination';
 import { appRepository } from '../services/repository';
 import { PRIMARY_OWNER_EMAIL } from '../services/cloudRepository';
@@ -1311,13 +1310,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                   <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                                     {ds.replace(/_/g, ' ')}
                                   </span>
-                                  <DriverContactButtons
-                                    phone={booking.assignedDriverPhone}
-                                    viberNumber={booking.assignedDriverViber}
-                                    driverName={booking.assignedDriverName}
-                                    lang={lang}
-                                    compact
-                                  />
                                 </div>
                               ) : (
                                 <span className="text-[11px] text-slate-400">

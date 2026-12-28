@@ -307,10 +307,45 @@ export const TicketModal: React.FC<TicketModalProps> = ({
           </dl>
 
           {isPending ? (
-            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
-              {lang === 'my'
-                ? 'သင့်ဘိုကင်သည် Pending အခြေအနေ ဖြစ်ပါသည်။ Admin မှ စစ်ဆေးအတည်ပြုပြီးပါက အော်ဒါကဏ္ဍတွင် အကြောင်းကြားချက် ရရှိပါမည်။'
-                : 'Your booking is Pending review. You will receive a confirmation notification under Orders once Dispatch Admin approves it.'}
+            <div
+              data-testid="call-ahead-confirm-notice"
+              className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300/80 dark:border-amber-700/70 p-3.5 space-y-2.5 text-xs text-amber-950 dark:text-amber-100 leading-relaxed"
+            >
+              <div className="space-y-1">
+                <p className="font-extrabold text-amber-900 dark:text-[#FFCE00]">
+                  {lang === 'my'
+                    ? 'ကြိုတင်ဖုန်းဆက်၍ အတည်ပြုပေးပါ'
+                    : 'Please call ahead to confirm your booking'}
+                </p>
+                <p className="text-amber-900/90 dark:text-amber-200">
+                  {lang === 'my'
+                    ? `သင့်ဘိုကင်သည် Pending အခြေအနေဖြစ်ပါသည်။ ထိုင်ခုံ/ကား အမြန်ဆုံး အတည်ပြုရန် အောက်ပါဖုန်းနံပါတ်သို့ ကြိုတင်ဆက်သွယ်ပြီး ဘိုကင်ကုဒ် (${booking.referenceCode}) ကို ပြောပြပေးပါ။ Admin မှ အတည်ပြုပြီးပါက Orders ကဏ္ဍတွင် အကြောင်းကြားချက် ရရှိပါမည်။`
+                    : `Your booking is Pending review. To confirm your seat or car faster, please call ahead and share your reference code (${booking.referenceCode}). You will also receive a confirmation notification under Orders once Dispatch Admin approves it.`}
+                </p>
+              </div>
+              {(booking.assignedDriverPhone || vehicle?.driverPhone) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200/80 dark:border-amber-800/60">
+                  <span className="font-semibold text-amber-900 dark:text-amber-200 tabular-nums">
+                    {booking.assignedDriverName ||
+                      vehicle?.assignedDriverName ||
+                      vehicle?.driverName ||
+                      (lang === 'my' ? 'တာဝန်ခံ / ယာဉ်မောင်း' : 'Dispatch / Driver')}
+                    {' · '}
+                    {booking.assignedDriverPhone || vehicle?.driverPhone}
+                  </span>
+                  <DriverContactButtons
+                    compact
+                    phone={booking.assignedDriverPhone || vehicle?.driverPhone}
+                    viberNumber={booking.assignedDriverViber || vehicle?.driverViber}
+                    driverName={
+                      booking.assignedDriverName ||
+                      vehicle?.assignedDriverName ||
+                      vehicle?.driverName
+                    }
+                    lang={lang}
+                  />
+                </div>
+              )}
             </div>
           ) : !isPaid ? (
             <div className="rounded-xl bg-[#FFF6CC]/80 dark:bg-amber-950/40 border border-[#FFCE00]/60 dark:border-amber-800/70 px-3.5 py-2.5 text-xs text-[#1E2538] dark:text-amber-200 leading-relaxed">

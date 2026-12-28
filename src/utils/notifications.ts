@@ -308,10 +308,15 @@ export function mergeAdminNotifications(params: {
 
   // Synthesize alerts for customer-placed bookings even if Firestore /notifications rules aren't published yet
   for (const b of bookings) {
-    if (!b.userId || b.userId === 'counter-walkin') continue;
+    if ((!b.userId && !b.userEmail) || b.userId === 'counter-walkin') continue;
     const expectedId = `ntf-admin-${b.id}`;
     if (dismissedSet.has(expectedId) || byBookingId.has(b.id)) continue;
-    const synth = buildAdminBookingNotification(b, vehicleMap.get(b.vehicleId), b.userId, b.createdAt);
+    const synth = buildAdminBookingNotification(
+      b,
+      vehicleMap.get(b.vehicleId),
+      b.userId || b.userEmail,
+      b.createdAt
+    );
     byBookingId.set(b.id, { ...synth, read: readSet.has(synth.id) });
   }
 

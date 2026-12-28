@@ -6,6 +6,7 @@ import {
   getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   setDoc,
@@ -416,6 +417,10 @@ export const cloudRepository = {
     return isFirebaseConfigured && !!firestoreDb && !!firebaseAuth;
   },
 
+  getCurrentAuthUid(): string | null {
+    return firebaseAuth?.currentUser?.uid ?? null;
+  },
+
   /**
    * Real-time Firestore subscriptions for cross-device fleet & schedule sync.
    */
@@ -505,7 +510,11 @@ export const cloudRepository = {
   ): () => void {
     if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
     return onSnapshot(
-      query(collection(firestoreDb, COLLECTIONS.bookings), limit(500)),
+      query(
+        collection(firestoreDb, COLLECTIONS.bookings),
+        orderBy('createdAt', 'desc'),
+        limit(500)
+      ),
       (snap) => {
         onUpdate(
           snap.docs
@@ -514,8 +523,14 @@ export const cloudRepository = {
         );
       },
       (err) => {
-        if (!isPermissionDenied(err)) {
-          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.bookings);
+        handleFirestoreError(err, OperationType.LIST, COLLECTIONS.bookings);
+        if (isPermissionDenied(err)) {
+          onError?.(
+            new Error(
+              'Firestore permission denied reading bookings. Publish the latest firestore.rules in Firebase Console.'
+            )
+          );
+          return;
         }
         onError?.(err instanceof Error ? err : new Error(String(err)));
       }
@@ -732,7 +747,7 @@ export const cloudRepository = {
       query(
         collection(firestoreDb, COLLECTIONS.notifications),
         where('audience', '==', 'admin'),
-        limit(80)
+        limit(200)
       ),
       (snap) => {
         onUpdate(
@@ -752,19 +767,32 @@ export const cloudRepository = {
     );
   },
 
-  async saveNotification(notification: AppNotification): Promise<void> {
-    if (!firestoreDb || !firebaseAuth?.currentUser) return;
+  async saveNotification(
+    notification: AppNotification
+  ): Promise<{ ok: boolean; permissionDenied?: boolean; error?: string }> {
+    if (!firestoreDb || !firebaseAuth?.currentUser) {
+      return { ok: false, error: 'Firebase session unavailable.' };
+    }
     try {
       await setDoc(
         doc(firestoreDb, COLLECTIONS.notifications, notification.id),
         notificationToCloud(notification)
       );
+      return { ok: true };
     } catch (error) {
       if (isPermissionDenied(error)) {
         console.info('[Ever New EV] Notification write skipped until firestore.rules updated.');
-        return;
+        return {
+          ok: false,
+          permissionDenied: true,
+          error: 'Firestore rules denied writing notification.',
+        };
       }
       handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.notifications}/${notification.id}`);
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
   },
 
@@ -815,7 +843,11 @@ export const cloudRepository = {
     if (!firestoreDb || !firebaseAuth?.currentUser) return null;
     try {
       const snap = await getDocs(
-        query(collection(firestoreDb, COLLECTIONS.bookings), limit(500))
+        query(
+          collection(firestoreDb, COLLECTIONS.bookings),
+          orderBy('createdAt', 'desc'),
+          limit(500)
+        )
       );
       return snap.docs
         .map((d) => bookingFromCloud(d.id, d.data()))

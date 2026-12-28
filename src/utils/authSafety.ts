@@ -42,3 +42,20 @@ export function resolveIsAdminUser(params: {
   if (emailLower === ownerLower) return true;
   return admins.some((a) => a.active && a.email.trim().toLowerCase() === emailLower);
 }
+
+/**
+ * Ensures real-time role-scoped Firestore listeners only attach after Firebase Auth
+ * finishes restoring the matching user session (prevents silent no-op listeners on reload).
+ */
+export function shouldAttachCloudListeners(params: {
+  isCloudEnabled: boolean;
+  currentUser: UserProfile | null;
+  firebaseAuthUid: string | null;
+}): boolean {
+  const { isCloudEnabled, currentUser, firebaseAuthUid } = params;
+  if (!isCloudEnabled || !currentUser || currentUser.provider === 'demo') {
+    return false;
+  }
+  return Boolean(firebaseAuthUid) && firebaseAuthUid === currentUser.uid;
+}
+

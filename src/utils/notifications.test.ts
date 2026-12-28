@@ -154,3 +154,32 @@ test('Pending bookings NEVER synthesize booking_confirmed notifications for user
   assert.equal(merged.length, 0);
 });
 
+test('mergeAdminNotifications synthesizes alert for userEmail-only booking and skips seed rows', () => {
+  const emailOnlyBooking: Booking = {
+    ...sampleBooking,
+    id: 'bk-email-only',
+    referenceCode: 'EVS-8888',
+    userId: undefined,
+    userEmail: 'guest@example.com',
+    status: 'Pending',
+  };
+  const seedBooking: Booking = {
+    ...sampleBooking,
+    id: 'bk-seed',
+    referenceCode: 'EVS-1000',
+    userId: undefined,
+    userEmail: undefined,
+  };
+  const merged = mergeAdminNotifications({
+    explicitNotifications: [],
+    bookings: [emailOnlyBooking, seedBooking],
+    vehicles: [sampleVehicle],
+    readIds: [],
+    dismissedIds: [],
+  });
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].bookingId, 'bk-email-only');
+  assert.equal(merged[0].referenceCode, 'EVS-8888');
+});
+
+

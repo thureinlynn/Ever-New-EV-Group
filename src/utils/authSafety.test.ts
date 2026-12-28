@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveIsAdminUser, sanitizeInitialSession } from './authSafety';
+import {
+  resolveIsAdminUser,
+  sanitizeInitialSession,
+  shouldAttachCloudListeners,
+} from './authSafety';
 import type { AdminAccount, UserProfile } from '../types';
 
 const OWNER_EMAIL = 'evernewev.app@gmail.com';
@@ -87,3 +91,47 @@ test('resolveIsAdminUser revokes cloud admin access immediately when synced admi
     false
   );
 });
+
+test('shouldAttachCloudListeners waits until Firebase Auth uid matches currentUser.uid', () => {
+  assert.equal(
+    shouldAttachCloudListeners({
+      isCloudEnabled: true,
+      currentUser: baseUser,
+      firebaseAuthUid: null,
+    }),
+    false
+  );
+  assert.equal(
+    shouldAttachCloudListeners({
+      isCloudEnabled: true,
+      currentUser: baseUser,
+      firebaseAuthUid: 'different-uid',
+    }),
+    false
+  );
+  assert.equal(
+    shouldAttachCloudListeners({
+      isCloudEnabled: true,
+      currentUser: { ...baseUser, provider: 'demo' },
+      firebaseAuthUid: baseUser.uid,
+    }),
+    false
+  );
+  assert.equal(
+    shouldAttachCloudListeners({
+      isCloudEnabled: false,
+      currentUser: baseUser,
+      firebaseAuthUid: baseUser.uid,
+    }),
+    false
+  );
+  assert.equal(
+    shouldAttachCloudListeners({
+      isCloudEnabled: true,
+      currentUser: baseUser,
+      firebaseAuthUid: baseUser.uid,
+    }),
+    true
+  );
+});
+
