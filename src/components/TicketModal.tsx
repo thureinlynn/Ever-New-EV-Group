@@ -270,11 +270,22 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                 {booking.pickupPoint} → {booking.dropoffPoint}
               </dd>
             </div>
-            <div className="flex items-center justify-between py-2.5 gap-3">
+            <div className="flex items-start justify-between py-2.5 gap-3">
               <dt className="text-slate-500 dark:text-slate-400">{t.ticket.payment}</dt>
-              <dd className="font-medium text-slate-800 dark:text-slate-200 text-right">
-                {booking.paymentMethod}
-                {booking.paymentNote ? ` (${booking.paymentNote})` : ''}
+              <dd className="flex flex-col items-end gap-1 font-medium text-slate-800 dark:text-slate-200 text-right">
+                <span>
+                  {booking.paymentMethod}
+                  {booking.paymentNote ? ` (${booking.paymentNote})` : ''}
+                </span>
+                {isPaid && (
+                  <span
+                    data-testid="receipt-payment-paid-badge"
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-950/70 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300"
+                  >
+                    <BadgeCheck className="h-3.5 w-3.5" />
+                    {lang === 'my' ? 'ပေးချေပြီး (Paid)' : 'Paid'}
+                  </span>
+                )}
               </dd>
             </div>
             <div className="flex items-center justify-between py-2.5 gap-3">

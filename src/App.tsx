@@ -14,6 +14,7 @@ import type {
   Booking,
   BookingStatus,
   DispatchStatus,
+  DriverCashSettlement,
   DriverLiveLocation,
   DriverProfile,
   ExpenseEntry,
@@ -46,7 +47,9 @@ import {
   calculateSeatsTotal,
   canBookSeats,
   checkVehicleCharterAvailability,
+  clampToMinPrebookDate,
   generateReferenceCode,
+  getMinPrebookDate,
   syncVehicleActiveSlots,
   toLocalDateString,
 } from './utils/availability';
@@ -152,6 +155,9 @@ export default function App() {
   const [driverLocations, setDriverLocations] = useState<DriverLiveLocation[]>(() =>
     appRepository.loadDriverLocations()
   );
+  const [driverSettlements, setDriverSettlements] = useState<DriverCashSettlement[]>(() =>
+    appRepository.loadDriverSettlements()
+  );
   const [cloudAdminsSynced, setCloudAdminsSynced] = useState(false);
   const [expenses, setExpenses] = useState<ExpenseEntry[]>(() =>
     appRepository.loadExpenses()
@@ -179,11 +185,11 @@ export default function App() {
 
   // Customer filters
   const [seatRoute, setSeatRoute] = useState<RouteId>('tgo-ygn');
-  const [seatDate, setSeatDate] = useState<string>(() => toLocalDateString(new Date()));
+  const [seatDate, setSeatDate] = useState<string>(() => getMinPrebookDate());
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
 
   const [charterRoute, setCharterRoute] = useState<RouteId>('tgo-ygn');
-  const [charterDate, setCharterDate] = useState<string>(() => toLocalDateString(new Date()));
+  const [charterDate, setCharterDate] = useState<string>(() => getMinPrebookDate());
   const [charterTime, setCharterTime] = useState<string>('08:30');
 
   // Ticket / Invoice / Official Paid Receipt modal
@@ -295,6 +301,14 @@ export default function App() {
     );
     return () => window.clearTimeout(id);
   }, [driverLocations]);
+
+  useEffect(() => {
+    const id = window.setTimeout(
+      () => appRepository.saveDriverSettlements(driverSettlements),
+      350
+    );
+    return () => window.clearTimeout(id);
+  }, [driverSettlements]);
 
   useEffect(() => {
     const id = window.setTimeout(() => appRepository.saveExpenses(expenses), 350);
@@ -452,6 +466,13 @@ export default function App() {
         (err) => setCloudSyncError(err.message)
       );
 
+      const unsubSettlements = cloudRepository.subscribeDriverSettlements(
+        (cloudSettlements) => {
+          setDriverSettlements(cloudSettlements);
+        },
+        (err) => setCloudSyncError(err.message)
+      );
+
       const unsubAdminNotifs = cloudRepository.subscribeAdminNotifications((cloudNotifs) => {
         setExplicitNotifications((prev) => {
           const map = new Map(prev.map((n) => [n.id, n]));
@@ -480,6 +501,7 @@ export default function App() {
         unsubAdmins();
         unsubDrivers();
         unsubLocations();
+        unsubSettlements();
         unsubAdminNotifs();
         unsubMyNotifs();
       };
@@ -534,11 +556,19 @@ export default function App() {
         }
       );
 
+      const unsubMySettlements = cloudRepository.subscribeMyDriverSettlements(
+        currentUser.email,
+        (mySettlements) => {
+          setDriverSettlements(mySettlements);
+        }
+      );
+
       return () => {
         unsubMyDriverProfile();
         unsubDriverBookings();
         unsubDriverNotifs();
         unsubOwnLocation();
+        unsubMySettlements();
       };
     }
 
@@ -975,6 +1005,17 @@ export default function App() {
       db.bookings,
       vehicle.layout
     );
+    const minPrebook = getMinPrebookDate();
+    if (payload.trip.date < minPrebook) {
+      return {
+        ok: false,
+        error:
+          lang === 'my'
+            ? 'ကြိုတင်ဘိုကင်သည် မနက်ဖြန်မှစတင်၍သာ မှာယူနိုင်ပါသည်။'
+            : 'Pre-bookings start from tomorrow onwards. Please choose another day.',
+      };
+    }
+
     if (!check.ok) return { ok: false, error: check.reason };
 
     const totalFare = calculateSeatsTotal(
@@ -1077,6 +1118,17 @@ export default function App() {
           lang === 'my'
             ? 'ဖုန်းနံပါတ် အနည်းဆုံး ၆ လုံး ထည့်သွင်းပါ။'
             : 'Please enter a valid phone number (at least 6 digits).',
+      };
+    }
+
+    const minPrebook = getMinPrebookDate();
+    if (payload.date < minPrebook) {
+      return {
+        ok: false,
+        error:
+          lang === 'my'
+            ? 'ကားငှားကြိုတင်ဘိုကင်သည် မနက်ဖြန်မှစတင်၍သာ မှာယူနိုင်ပါသည်။'
+            : 'Charter pre-bookings start from tomorrow onwards. Please choose another day.',
       };
     }
 
@@ -1969,7 +2021,7 @@ export default function App() {
           uid: authUid,
           email: emailLower,
           displayName: validated.fullName,
-          photoUrl: driver.photoUrl || DEFAULT_USER_AVATAR_URL,
+          photoUrl: driver.photoDataUrl || driver.photoUrl || DEFAULT_USER_AVATAR_URL,
           role: 'driver',
           provider: 'demo',
           createdAt: existing?.createdAt ?? driver.createdAt ?? nowIso,
@@ -2081,6 +2133,47 @@ export default function App() {
         unlinkedVehicles.map((v) => cloudRepository.saveVehicle(v).catch(() => {}))
       );
     }
+    return { ok: true };
+  };
+
+  const handleRecordCashSettlement = async (
+    settlement: DriverCashSettlement
+  ): Promise<AdminMutationResult> => {
+    const isCloudActive = cloudRepository.isEnabled() && currentUser?.provider !== 'demo';
+    if (isCloudActive) {
+      try {
+        await cloudRepository.saveDriverSettlement(settlement);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Could not record cash clearance.');
+        if (msg.toLowerCase().includes('permission')) {
+          setCloudSyncError(msg);
+        }
+        return { ok: false, error: msg };
+      }
+    }
+    setDriverSettlements((prev) => [
+      settlement,
+      ...prev.filter((item) => item.id !== settlement.id),
+    ]);
+    return { ok: true };
+  };
+
+  const handleDeleteCashSettlement = async (
+    id: string
+  ): Promise<AdminMutationResult> => {
+    const isCloudActive = cloudRepository.isEnabled() && currentUser?.provider !== 'demo';
+    if (isCloudActive) {
+      try {
+        await cloudRepository.deleteDriverSettlement(id);
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Could not delete cash clearance.');
+        if (msg.toLowerCase().includes('permission')) {
+          setCloudSyncError(msg);
+        }
+        return { ok: false, error: msg };
+      }
+    }
+    setDriverSettlements((prev) => prev.filter((item) => item.id !== id));
     return { ok: true };
   };
 
@@ -2403,6 +2496,7 @@ export default function App() {
             driverProfile={currentDriverProfile}
             vehicles={db.vehicles}
             bookings={driverAssignedBookings}
+            settlements={driverSettlements}
             notifications={driverNotifications}
             liveLocation={currentDriverLiveLocation}
             lang={lang}
@@ -2573,6 +2667,7 @@ export default function App() {
                 admins={admins}
                 drivers={drivers}
                 driverLocations={driverLocations}
+                driverSettlements={driverSettlements}
                 expenses={expenses}
                 lang={lang}
                 t={t}
@@ -2598,6 +2693,8 @@ export default function App() {
                 onDeleteVehicle={handleDeleteVehicle}
                 onSaveDriver={handleSaveDriver}
                 onDeleteDriver={handleDeleteDriver}
+                onRecordCashSettlement={handleRecordCashSettlement}
+                onDeleteCashSettlement={handleDeleteCashSettlement}
                 onPublishTrip={handlePublishTrip}
                 onUpdateTrip={handleUpdateTrip}
                 onAdminSellSeats={handleAdminSellSeats}
@@ -2630,7 +2727,9 @@ export default function App() {
                   lang={lang}
                   t={t}
                   onChangeRoute={setSeatRoute}
-                  onChangeDate={setSeatDate}
+                  onChangeDate={(nextDate) =>
+                    setSeatDate(clampToMinPrebookDate(nextDate, getMinPrebookDate()))
+                  }
                   onSelectTrip={setSelectedTripId}
                   onSwitchToCharter={() => setActiveTab('charter')}
                   onRequireAuth={handleRequireAuth}
@@ -2650,7 +2749,9 @@ export default function App() {
                   lang={lang}
                   t={t}
                   onChangeRoute={setCharterRoute}
-                  onChangeDate={setCharterDate}
+                  onChangeDate={(nextDate) =>
+                    setCharterDate(clampToMinPrebookDate(nextDate, getMinPrebookDate()))
+                  }
                   onChangeTime={setCharterTime}
                   onRequireAuth={handleRequireAuth}
                   onConfirmCharterBooking={handleConfirmCharterBooking}

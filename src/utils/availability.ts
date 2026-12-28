@@ -666,3 +666,73 @@ export function getDateChipInfo(dateStr: string, lang: Language): {
     monthShort: months[dt.getMonth()],
   };
 }
+
+/**
+ * Ever New EV is a pre-book taxi service: customer bookings start from tomorrow
+ * (the next calendar day) onwards.
+ */
+export function getMinPrebookDate(baseDate: Date = new Date()): string {
+  return addDays(toLocalDateString(baseDate), 1);
+}
+
+/** Returns `count` consecutive pre-book dates starting from tomorrow (`baseDateStr + 1`). */
+export function getPrebookDateChips(baseDateStr: string, count = 7): string[] {
+  return Array.from({ length: count }, (_, i) => addDays(baseDateStr, i + 1));
+}
+
+export function clampToMinPrebookDate(selectedDate: string, minPrebookDate: string): string {
+  if (!selectedDate || selectedDate < minPrebookDate) return minPrebookDate;
+  return selectedDate;
+}
+
+/**
+ * Returns non-cancelled upcoming trips on the same route for other pre-bookable days
+ * so users can always discover and switch to available cars/seats on another day.
+ */
+export function getUpcomingRouteTrips(
+  trips: Trip[],
+  routeId: RouteId,
+  excludeDate: string,
+  minPrebookDate: string,
+  limit = 6
+): Trip[] {
+  return trips
+    .filter(
+      (tr) =>
+        tr.route === routeId &&
+        tr.status !== 'cancelled' &&
+        tr.date >= minPrebookDate &&
+        tr.date !== excludeDate
+    )
+    .sort((a, b) => {
+      const dateCmp = a.date.localeCompare(b.date);
+      return dateCmp !== 0 ? dateCmp : a.departureTime.localeCompare(b.departureTime);
+    })
+    .slice(0, limit);
+}
+
+/**
+ * Finds the earliest future date (`>= startDate`) where a vehicle is completely free
+ * for whole-car charter at `time` (checking both scheduled trips/bookings and activeSlots).
+ */
+export function findNextAvailableCharterDate(
+  vehicle: Vehicle,
+  trips: Trip[],
+  bookings: Booking[],
+  startDate: string,
+  time: string,
+  maxLookaheadDays = 14
+): string | null {
+  for (let offset = 1; offset <= maxLookaheadDays; offset += 1) {
+    const candidateDate = addDays(startDate, offset);
+    const base = checkVehicleCharterAvailability(vehicle.id, candidateDate, time, trips, bookings);
+    if (!base.available) continue;
+    const busySlots = getVehicleBusySlots(vehicle, trips, bookings, candidateDate);
+    const slotConflict = busySlots.find((s) =>
+      timesOverlap(s.time, time, VEHICLE_TURNAROUND_MINUTES)
+    );
+    if (!slotConflict) return candidateDate;
+  }
+  return null;
+}
+

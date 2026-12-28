@@ -33,14 +33,17 @@ import {
   validateCityPair,
 } from '../data/routesConfig';
 import {
-  addDays,
+  clampToMinPrebookDate,
   computeEtaTime,
   formatMmk,
   formatTimeDisplay,
   getDateChipInfo,
   getLowestTripFare,
+  getMinPrebookDate,
+  getPrebookDateChips,
   getRouteEndpoints,
   getTripSeatCounts,
+  getUpcomingRouteTrips,
   toLocalDateString,
 } from '../utils/availability';
 import { REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
@@ -96,6 +99,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
   onConfirmSeatBooking,
 }) => {
   const todayStr = toLocalDateString(new Date());
+  const minPrebookDate = useMemo(() => getMinPrebookDate(), []);
   const [swapSpinKey, setSwapSpinKey] = useState(0);
   const [pickerTarget, setPickerTarget] = useState<CityPickerTarget>(null);
   const [routeError, setRouteError] = useState<string>('');
@@ -164,7 +168,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
   const dynamicDurationLabel = formatDurationLabel(routeConfig.durationMinutes, lang);
 
   const dateChips = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addDays(todayStr, i)),
+    () => getPrebookDateChips(todayStr, 7),
     [todayStr]
   );
 
@@ -172,12 +176,12 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
     const counts = new Map<string, number>();
     for (const tr of trips) {
       const trRoute = resolveRouteConfig(tr.route, tr.originCityId, tr.destinationCityId).id;
-      if (trRoute === routeConfig.id && tr.status !== 'cancelled') {
+      if (trRoute === routeConfig.id && tr.status !== 'cancelled' && tr.date >= minPrebookDate) {
         counts.set(tr.date, (counts.get(tr.date) ?? 0) + 1);
       }
     }
     return counts;
-  }, [trips, routeConfig.id]);
+  }, [trips, routeConfig.id, minPrebookDate]);
 
   const filteredTrips = useMemo(
     () =>
@@ -188,6 +192,11 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
         })
         .sort((a, b) => a.departureTime.localeCompare(b.departureTime)),
     [trips, routeConfig.id, date]
+  );
+
+  const upcomingOtherDayTrips = useMemo(
+    () => getUpcomingRouteTrips(trips, routeConfig.id, date, minPrebookDate, 6),
+    [trips, routeConfig.id, date, minPrebookDate]
   );
 
   const vehicleMap = useMemo(() => {
@@ -599,11 +608,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
                           active ? 'text-[#1E2538]/80' : 'text-slate-400 dark:text-slate-400'
                         }`}
                       >
-                        {idx === 0
-                          ? t.common.today
-                          : idx === 1
-                            ? t.common.tomorrow
-                            : info.weekday}
+                        {idx === 0 ? t.common.tomorrow : info.weekday}
                       </span>
                       <span className="text-xs sm:text-sm font-extrabold tabular-nums mt-1 leading-none">
                         {info.dayNum} {info.monthShort}
@@ -629,11 +634,13 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
                 <Calendar className="h-5 w-5" />
                 <input
                   type="date"
+                  data-testid="book-seat-date-input"
                   aria-label={t.bookSeat.selectDate}
+                  min={minPrebookDate}
                   value={date}
                   onChange={(e) => {
                     if (e.target.value) {
-                      onChangeDate(e.target.value);
+                      onChangeDate(clampToMinPrebookDate(e.target.value, minPrebookDate));
                       onSelectTrip(null);
                     }
                   }}
@@ -794,6 +801,91 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
                 );
               })}
             </div>
+          )}
+
+          {/* Available Cars & Seats on Other Upcoming Pre-Book Days */}
+          {upcomingOtherDayTrips.length > 0 && (
+            <section
+              data-testid="book-seat-other-days"
+              className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.06)] p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-sm sm:text-base font-extrabold text-[#1E2538] dark:text-white">
+                    {lang === 'my'
+                      ? 'အခြားရက်များတွင် ကြိုတင်မှာယူနိုင်သော ကားများ'
+                      : 'Available on Other Days'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {lang === 'my'
+                      ? 'အခြားနေ့ရက်အတွက် ထိုင်ခုံနှင့် ကားစာရင်းကို ရွေးချယ်ပြီး ချက်ချင်းကြိုတင်မှာနိုင်ပါသည်။'
+                      : 'Pre-book seats from upcoming departures on another day.'}
+                  </p>
+                </div>
+                <Calendar className="h-4 w-4 text-[#D97706] dark:text-[#FFCE00] shrink-0" />
+              </div>
+
+              <div className="space-y-2.5">
+                {upcomingOtherDayTrips.map((tr) => {
+                  const veh = vehicleMap.get(tr.vehicleId);
+                  if (!veh) return null;
+                  const counts = getTripSeatCounts(tr, veh.layout, bookings);
+                  const chip = getDateChipInfo(tr.date, lang);
+                  const lowestFare = getLowestTripFare(tr.pricing);
+                  const soldOut = counts.available === 0;
+                  return (
+                    <div
+                      key={tr.id}
+                      className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 p-3 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex items-center gap-3">
+                        <div className="min-w-[54px] rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 px-2 py-1.5 text-center shrink-0">
+                          <span className="block text-[9px] font-bold uppercase text-slate-400 leading-none">
+                            {chip.weekday}
+                          </span>
+                          <span className="block text-xs font-extrabold text-[#1E2538] dark:text-[#FFCE00] tabular-nums mt-0.5 leading-none">
+                            {chip.dayNum} {chip.monthShort}
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-extrabold text-[#1E2538] dark:text-white truncate">
+                            {veh.model} · {formatTimeDisplay(tr.departureTime)}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            {veh.name} ·{' '}
+                            {soldOut
+                              ? t.bookSeat.soldOutBtn
+                              : `${counts.available} ${t.common.seatsLeft}`}{' '}
+                            · {formatMmk(lowestFare)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={soldOut}
+                        onClick={() => {
+                          onChangeDate(tr.date);
+                          onSelectTrip(tr.id);
+                        }}
+                        className={`min-h-[36px] inline-flex items-center gap-1 rounded-xl px-3.5 text-xs font-extrabold shrink-0 cursor-pointer interactive-press ${
+                          soldOut
+                            ? 'bg-slate-200 dark:bg-slate-700 text-slate-400 cursor-not-allowed'
+                            : 'bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538]'
+                        }`}
+                      >
+                        {soldOut
+                          ? t.bookSeat.soldOutBtn
+                          : lang === 'my'
+                            ? 'ရွေးမည်'
+                            : 'View & Book'}
+                        {!soldOut && <ChevronRight className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           )}
         </div>
 

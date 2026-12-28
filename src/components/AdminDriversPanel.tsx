@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   BadgeCheck,
+  Banknote,
   CarFront,
   Check,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   Eye,
   EyeOff,
   FileBadge2,
+  ImagePlus,
   KeyRound,
   Loader2,
   MapPin,
@@ -21,21 +23,35 @@ import {
   UserCheck,
   UserMinus,
   UserPlus,
+  Wallet,
   X,
 } from 'lucide-react';
 import type {
+  Booking,
+  DriverCashSettlement,
   DriverProfile,
   EmergencyContact,
   Language,
   Vehicle,
 } from '../types';
 import type { TranslationStrings } from '../i18n/translations';
+import { formatMmk } from '../utils/availability';
+import {
+  computeDriverCashBalance,
+  getDriverSettlementsForScope,
+  validateCashSettlementInput,
+} from '../utils/driverFinance';
 import {
   computeLicenseExpiryStatus,
   formatLicenseCountdownBannerText,
   formatTelHref,
   validateDriverInput,
 } from '../utils/driverProfile';
+import {
+  compressImageToDataUrl,
+  estimateDataUrlBytes,
+  formatKb,
+} from '../utils/imageCompression';
 import { ADMIN_PAGE_SIZE, paginateItems } from '../utils/pagination';
 import { firebaseDatabaseId, firebaseProjectId } from '../services/firebase';
 import firestoreRulesText from '../../firestore.rules?raw';
@@ -46,6 +62,8 @@ import type { AdminMutationResult } from './AdminFleetPanel';
 interface AdminDriversPanelProps {
   drivers: DriverProfile[];
   vehicles: Vehicle[];
+  bookings?: Booking[];
+  settlements?: DriverCashSettlement[];
   currentAdminEmail: string;
   lang: Language;
   t: TranslationStrings;
@@ -54,6 +72,10 @@ interface AdminDriversPanelProps {
     password?: string
   ) => Promise<AdminMutationResult>;
   onDeleteDriver: (email: string) => Promise<AdminMutationResult>;
+  onRecordCashSettlement?: (
+    settlement: DriverCashSettlement
+  ) => Promise<AdminMutationResult>;
+  onDeleteCashSettlement?: (id: string) => Promise<AdminMutationResult>;
 }
 
 interface DriverFormState {
@@ -61,6 +83,7 @@ interface DriverFormState {
   password: string;
   fullName: string;
   photoUrl: string;
+  photoDataUrl?: string;
   nrc: string;
   licenseNumber: string;
   licenseExpiryDate: string;
@@ -87,6 +110,7 @@ const emptyFormState = (): DriverFormState => ({
   password: '',
   fullName: '',
   photoUrl: '',
+  photoDataUrl: undefined,
   nrc: '',
   licenseNumber: '',
   licenseExpiryDate: DEFAULT_EXPIRY_DATE(),
@@ -108,11 +132,15 @@ const INPUT_CLASS =
 export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
   drivers,
   vehicles,
+  bookings = [],
+  settlements = [],
   currentAdminEmail,
   lang,
   t,
   onSaveDriver,
   onDeleteDriver,
+  onRecordCashSettlement,
+  onDeleteCashSettlement,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingDriver, setEditingDriver] = useState<DriverProfile | null>(null);
@@ -120,10 +148,21 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState('');
   const [busyEmail, setBusyEmail] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
   const [rulesCopied, setRulesCopied] = useState(false);
+  const [clearDriver, setClearDriver] = useState<DriverProfile | null>(null);
+  const [clearAmount, setClearAmount] = useState('');
+  const [clearDate, setClearDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [clearNote, setClearNote] = useState('');
+  const [clearError, setClearError] = useState('');
+  const [clearing, setClearing] = useState(false);
+  const [deletingSettlementId, setDeletingSettlementId] = useState<string | null>(null);
 
   const firebaseRulesConsoleUrl = firebaseProjectId
     ? `https://console.firebase.google.com/project/${encodeURIComponent(firebaseProjectId)}/firestore/databases/${encodeURIComponent(
@@ -181,6 +220,7 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
     setForm(emptyFormState());
     setShowPassword(false);
     setFormError('');
+    setPhotoError('');
     setSaving(false);
     setModalOpen(true);
   };
@@ -192,6 +232,7 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
       password: '',
       fullName: driver.fullName,
       photoUrl: driver.photoUrl ?? '',
+      photoDataUrl: driver.photoDataUrl,
       nrc: driver.nrc,
       licenseNumber: driver.licenseNumber,
       licenseExpiryDate: driver.licenseExpiryDate,
@@ -211,8 +252,99 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
     });
     setShowPassword(false);
     setFormError('');
+    setPhotoError('');
     setSaving(false);
     setModalOpen(true);
+  };
+
+  const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoError('');
+    setCompressingPhoto(true);
+    try {
+      const { dataUrl } = await compressImageToDataUrl(file, 320, 0.72);
+      setForm((f) => ({
+        ...f,
+        photoDataUrl: dataUrl,
+        photoUrl: '',
+      }));
+    } catch (err) {
+      setPhotoError(
+        err instanceof Error
+          ? err.message
+          : lang === 'my'
+            ? 'ပုံချုံ့၍ မရပါ။'
+            : 'Could not resize image.'
+      );
+    } finally {
+      setCompressingPhoto(false);
+    }
+  };
+
+  const openClearCashModal = (driver: DriverProfile, owedMmk: number) => {
+    setClearDriver(driver);
+    setClearAmount(owedMmk > 0 ? String(owedMmk) : '');
+    setClearDate(new Date().toISOString().slice(0, 10));
+    setClearNote('');
+    setClearError('');
+    setClearing(false);
+  };
+
+  const handleClearCashSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!clearDriver || !onRecordCashSettlement) return;
+    setClearError('');
+    const validated = validateCashSettlementInput({
+      amountRaw: clearAmount,
+      date: clearDate,
+      note: clearNote,
+    });
+    if (!validated.ok) {
+      setClearError(lang === 'my' ? validated.errorMy : validated.errorEn);
+      return;
+    }
+
+    const settlement: DriverCashSettlement = {
+      id: `clr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      driverEmail: clearDriver.email.trim().toLowerCase(),
+      driverId: clearDriver.authUid || clearDriver.id,
+      driverName: clearDriver.fullName,
+      amountMmk: validated.amountMmk,
+      date: validated.date,
+      note: validated.note,
+      recordedBy: currentAdminEmail,
+      createdAt: new Date().toISOString(),
+    };
+
+    setClearing(true);
+    try {
+      const res = await onRecordCashSettlement(settlement);
+      if (!res.ok) {
+        setClearError(
+          res.error ??
+            (lang === 'my'
+              ? 'ငွေရှင်းမှတ်တမ်း သိမ်း၍ မရပါ။'
+              : 'Could not record cash clearance.')
+        );
+        return;
+      }
+      setClearAmount('');
+      setClearNote('');
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  const handleDeleteSettlement = async (id: string) => {
+    if (!onDeleteCashSettlement) return;
+    setDeletingSettlementId(id);
+    try {
+      await onDeleteCashSettlement(id);
+    } finally {
+      setDeletingSettlementId(null);
+    }
   };
 
   const updateEmergencyContact = (
@@ -278,7 +410,8 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
       email: validated.email,
       role: 'driver',
       fullName: validated.fullName,
-      photoUrl: form.photoUrl.trim() || undefined,
+      photoUrl: form.photoDataUrl ? undefined : form.photoUrl.trim() || undefined,
+      photoDataUrl: form.photoDataUrl || undefined,
       nrc: validated.nrc,
       licenseNumber: validated.licenseNumber,
       licenseExpiryDate: validated.licenseExpiryDate,
@@ -426,6 +559,13 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
               .slice(0, 2)
               .toUpperCase();
             const isBusy = busyEmail === driver.email;
+            const avatarSrc = driver.photoDataUrl || driver.photoUrl;
+            const cashSummary = computeDriverCashBalance(
+              bookings,
+              settlements,
+              driver,
+              vehicles
+            );
 
             return (
               <article
@@ -435,9 +575,9 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    {driver.photoUrl ? (
+                    {avatarSrc ? (
                       <img
-                        src={driver.photoUrl}
+                        src={avatarSrc}
                         alt={driver.fullName}
                         className="h-12 w-12 rounded-2xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                       />
@@ -599,6 +739,53 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Cash Balance Credit & Company Remittance Summary */}
+                <div className="rounded-2xl border border-slate-200/80 dark:border-slate-700/80 bg-[#FFFDF4] dark:bg-slate-800/40 p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <Wallet className="h-3 w-3 text-[#D97706] dark:text-[#FFCE00]" />
+                      {lang === 'my'
+                        ? 'ကုမ္ပဏီသို့ ပေးရန်ကျန် Cash လက်ကျန်'
+                        : 'Cash Balance Owed to Company'}
+                    </span>
+                    <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                      <span
+                        data-testid={`driver-cash-owed-${driver.email}`}
+                        className={`font-mono text-sm font-extrabold tabular-nums ${
+                          cashSummary.cashBalanceOwedMmk > 0
+                            ? 'text-amber-700 dark:text-[#FFCE00]'
+                            : 'text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        {cashSummary.cashBalanceOwedMmk > 0
+                          ? formatMmk(cashSummary.cashBalanceOwedMmk)
+                          : lang === 'my'
+                            ? 'ရှင်းပြီး (0 MMK)'
+                            : 'All Clear (0 MMK)'}
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        {lang === 'my' ? 'ကောက်ခံ:' : 'Collected:'}{' '}
+                        {formatMmk(cashSummary.cashCollectedMmk)} ·{' '}
+                        {lang === 'my' ? 'ရှင်းပြီး:' : 'Cleared:'}{' '}
+                        {formatMmk(cashSummary.cashClearedMmk)}
+                      </span>
+                    </div>
+                  </div>
+                  {onRecordCashSettlement && (
+                    <button
+                      type="button"
+                      data-testid={`driver-clear-cash-btn-${driver.email}`}
+                      onClick={() =>
+                        openClearCashModal(driver, cashSummary.cashBalanceOwedMmk)
+                      }
+                      className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 text-xs font-extrabold text-white shadow-xs cursor-pointer shrink-0 interactive-press"
+                    >
+                      <Banknote className="h-3.5 w-3.5" />
+                      {lang === 'my' ? 'ငွေရှင်းမည်' : 'Clear Cash'}
+                    </button>
+                  )}
+                </div>
 
                 {/* Actions */}
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -781,8 +968,94 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
                   )}
                 </div>
 
-                {/* Personal Info */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Personal Info & Resized Driver Profile Photo (Spark Plan Firestore safe) */}
+                <div className="space-y-3">
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 flex flex-col sm:flex-row sm:items-center gap-3.5">
+                    <div className="relative h-16 w-16 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-[#1E2538] text-[#FFCE00] flex items-center justify-center shrink-0">
+                      {form.photoDataUrl || form.photoUrl ? (
+                        <img
+                          src={form.photoDataUrl || form.photoUrl}
+                          alt={form.fullName || 'Driver avatar preview'}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="font-display font-extrabold text-base">
+                          {(form.fullName || 'DR').slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
+                      {compressingPhoto && (
+                        <div className="absolute inset-0 bg-slate-900/70 flex items-center justify-center">
+                          <Loader2 className="h-5 w-5 animate-spin text-[#FFCE00]" />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 px-3 text-xs font-extrabold text-[#FFCE00] cursor-pointer">
+                          <ImagePlus className="h-3.5 w-3.5" />
+                          {lang === 'my' ? 'ပရိုဖိုင်ပုံ ရွေးတင်မည်' : 'Upload Photo'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            data-testid="driver-photo-upload-input"
+                            onChange={(e) => void handleAvatarFileSelect(e)}
+                            disabled={compressingPhoto}
+                            className="hidden"
+                          />
+                        </label>
+                        {(form.photoDataUrl || form.photoUrl) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((f) => ({
+                                ...f,
+                                photoDataUrl: undefined,
+                                photoUrl: '',
+                              }))
+                            }
+                            className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-red-50 dark:bg-red-950/50 hover:bg-red-100 px-2.5 text-xs font-bold text-red-700 dark:text-red-300 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            {lang === 'my' ? 'ဖယ်ရှား' : 'Remove'}
+                          </button>
+                        )}
+                        {form.photoDataUrl && (
+                          <span
+                            data-testid="driver-photo-size-badge"
+                            className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums"
+                          >
+                            {lang === 'my' ? 'ချုံ့ပြီးသား:' : 'Resized:'}{' '}
+                            {formatKb(estimateDataUrlBytes(form.photoDataUrl))}
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        id="drv-photo"
+                        type="text"
+                        value={form.photoUrl}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            photoUrl: e.target.value,
+                            photoDataUrl: e.target.value ? undefined : f.photoDataUrl,
+                          }))
+                        }
+                        placeholder={
+                          lang === 'my'
+                            ? 'သို့မဟုတ် ပုံ URL ထည့်ပါ (Optional)'
+                            : 'Or paste image URL (auto-resized under 320px when uploaded)'
+                        }
+                        className="w-full min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 text-xs focus:border-[#E5B800] focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/40"
+                      />
+                      {photoError && (
+                        <p className="text-[11px] font-bold text-red-600 dark:text-red-300">
+                          {photoError}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
                   <div>
                     <label
                       htmlFor="drv-fullname"
@@ -799,24 +1072,6 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
                         setForm((f) => ({ ...f, fullName: e.target.value }))
                       }
                       placeholder="U Kyaw Zin Htet"
-                      className={INPUT_CLASS}
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="drv-photo"
-                      className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
-                    >
-                      {lang === 'my' ? 'ဓာတ်ပုံ URL (Optional)' : 'Avatar / Photo URL (Optional)'}
-                    </label>
-                    <input
-                      id="drv-photo"
-                      type="url"
-                      value={form.photoUrl}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, photoUrl: e.target.value }))
-                      }
-                      placeholder="https://..."
                       className={INPUT_CLASS}
                     />
                   </div>
@@ -1190,6 +1445,247 @@ export const AdminDriversPanel: React.FC<AdminDriversPanelProps> = ({
           </div>,
           document.body
         )}
+
+      {/* Per-Driver Cash Balance Clearance Modal */}
+      {clearDriver &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const modalSummary = computeDriverCashBalance(
+            bookings,
+            settlements,
+            clearDriver,
+            vehicles
+          );
+          const driverHistory = getDriverSettlementsForScope(
+            settlements,
+            clearDriver
+          );
+          return createPortal(
+            <div
+              className="fixed inset-0 z-[76] flex items-end sm:items-center justify-center bg-slate-900/55 dark:bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4 animate-backdrop-in"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="clear-cash-modal-title"
+            >
+              <div className="w-full max-w-lg max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131B2E] shadow-2xl border border-slate-100 dark:border-slate-800 flex flex-col overflow-hidden animate-sheet-up sm:animate-panel-in pb-safe">
+                <div className="h-2 w-full bg-emerald-600 shrink-0" />
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+                  <div>
+                    <h3
+                      id="clear-cash-modal-title"
+                      className="font-display text-base font-extrabold text-[#1E2538] dark:text-white"
+                    >
+                      {lang === 'my'
+                        ? 'ယာဉ်မောင်း Cash ငွေလက်ကျန် ရှင်းမည်'
+                        : 'Clear Driver Cash Balance'}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {clearDriver.fullName} · {clearDriver.email}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setClearDriver(null)}
+                    aria-label={t.common.close}
+                    className="h-9 w-9 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800 p-2.5">
+                      <span className="block text-[10px] font-bold uppercase text-slate-400">
+                        {lang === 'my' ? 'ကောက်ခံ' : 'Collected'}
+                      </span>
+                      <span className="font-mono text-xs font-extrabold text-[#1E2538] dark:text-white tabular-nums">
+                        {formatMmk(modalSummary.cashCollectedMmk)}
+                      </span>
+                    </div>
+                    <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 p-2.5">
+                      <span className="block text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                        {lang === 'my' ? 'ရှင်းပြီး' : 'Cleared'}
+                      </span>
+                      <span className="font-mono text-xs font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                        {formatMmk(modalSummary.cashClearedMmk)}
+                      </span>
+                    </div>
+                    <div className="rounded-2xl bg-[#FFF6CC] dark:bg-yellow-950/40 p-2.5">
+                      <span className="block text-[10px] font-bold uppercase text-amber-800 dark:text-[#FFCE00]">
+                        {lang === 'my' ? 'ပေးရန်ကျန်' : 'Owed'}
+                      </span>
+                      <span className="font-mono text-xs font-extrabold text-amber-900 dark:text-[#FFCE00] tabular-nums">
+                        {formatMmk(modalSummary.cashBalanceOwedMmk)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => void handleClearCashSubmit(e)}
+                    className="space-y-3 rounded-2xl border border-slate-200 dark:border-slate-700 p-3.5"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label
+                            htmlFor="clr-amount"
+                            className="text-xs font-bold text-slate-700 dark:text-slate-300"
+                          >
+                            {lang === 'my' ? 'ရှင်းမည့်ပမာဏ (MMK)' : 'Clearance Amount (MMK)'}
+                          </label>
+                          {modalSummary.cashBalanceOwedMmk > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setClearAmount(String(modalSummary.cashBalanceOwedMmk))
+                              }
+                              className="text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer"
+                            >
+                              {lang === 'my' ? 'အပြည့်' : 'Full'}
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          id="clr-amount"
+                          data-testid="clear-cash-amount-input"
+                          type="number"
+                          min={1}
+                          step={1}
+                          required
+                          value={clearAmount}
+                          onChange={(e) => setClearAmount(e.target.value)}
+                          placeholder={
+                            modalSummary.cashBalanceOwedMmk > 0
+                              ? String(modalSummary.cashBalanceOwedMmk)
+                              : '0'
+                          }
+                          className={`${INPUT_CLASS} font-mono tabular-nums`}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="clr-date"
+                          className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          {lang === 'my' ? 'ရက်စွဲ' : 'Date'}
+                        </label>
+                        <input
+                          id="clr-date"
+                          type="date"
+                          required
+                          value={clearDate}
+                          onChange={(e) => setClearDate(e.target.value)}
+                          className={`${INPUT_CLASS} tabular-nums`}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="clr-note"
+                        className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        {lang === 'my' ? 'မှတ်ချက် (Optional)' : 'Note / Receipt Ref (Optional)'}
+                      </label>
+                      <input
+                        id="clr-note"
+                        data-testid="clear-cash-note-input"
+                        type="text"
+                        maxLength={200}
+                        value={clearNote}
+                        onChange={(e) => setClearNote(e.target.value)}
+                        placeholder={
+                          lang === 'my'
+                            ? 'ဥပမာ - တောင်ငူဂိတ်တွင် လက်ခံပြီး'
+                            : 'e.g., Handed over at Taungoo gate'
+                        }
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+
+                    {clearError && (
+                      <p
+                        role="alert"
+                        className="text-xs font-bold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl px-3 py-2"
+                      >
+                        {clearError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={clearing}
+                      data-testid="clear-cash-submit-btn"
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-extrabold cursor-pointer interactive-press"
+                    >
+                      {clearing ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Banknote className="h-4 w-4" />
+                      )}
+                      {lang === 'my'
+                        ? 'ငွေလက်ခံရှင်းလင်းပြီးကြောင်း မှတ်မည်'
+                        : 'Record Cash Clearance'}
+                    </button>
+                  </form>
+
+                  {/* Recent Clearance History */}
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      {lang === 'my'
+                        ? 'ငွေရှင်းမှတ်တမ်းများ'
+                        : 'Clearance History'}{' '}
+                      ({driverHistory.length})
+                    </h4>
+                    {driverHistory.length === 0 ? (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 py-3 text-center rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                        {lang === 'my'
+                          ? 'ငွေရှင်းမှတ်တမ်း မရှိသေးပါ။'
+                          : 'No cash clearance entries recorded yet.'}
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {driverHistory.map((item) => (
+                          <div
+                            key={item.id}
+                            className="rounded-xl bg-[#F5F6FA] dark:bg-slate-800/70 px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-mono font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                                -{formatMmk(item.amountMmk)}
+                              </span>
+                              <span className="ml-2 font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                {item.date}
+                              </span>
+                              {item.note && (
+                                <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                                  {item.note}
+                                </p>
+                              )}
+                            </div>
+                            {onDeleteCashSettlement && (
+                              <button
+                                type="button"
+                                disabled={deletingSettlementId === item.id}
+                                onClick={() => void handleDeleteSettlement(item.id)}
+                                aria-label="Delete clearance entry"
+                                className="h-8 w-8 rounded-lg flex items-center justify-center text-red-600 hover:bg-red-100 dark:hover:bg-red-950/60 cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
     </div>
   );
 };

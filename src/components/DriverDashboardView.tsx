@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'rea
 import {
   AlertTriangle,
   BadgeCheck,
+  Banknote,
   Bell,
   CarFront,
   CheckCheck,
@@ -20,11 +21,13 @@ import {
   UserRound,
   Volume2,
   VolumeX,
+  Wallet,
 } from 'lucide-react';
 import type {
   AppNotification,
   Booking,
   DispatchStatus,
+  DriverCashSettlement,
   DriverLiveLocation,
   DriverProfile,
   Language,
@@ -45,6 +48,13 @@ import {
   shouldPublishLocationUpdate,
 } from '../utils/dispatchLifecycle';
 import {
+  buildDriverLedgerEntries,
+  computeDriverCashBalance,
+  getDriverSettlementsForScope,
+  getDriverTransactions,
+  isCashCollectedByDriver,
+} from '../utils/driverFinance';
+import {
   computeLicenseExpiryStatus,
   formatLicenseCountdownBannerText,
   formatTelHref,
@@ -57,13 +67,15 @@ const LiveTrackingMap = lazy(() =>
   import('./LiveTrackingMap').then((m) => ({ default: m.LiveTrackingMap }))
 );
 
-type DriverTab = 'orders' | 'notifications' | 'profile';
+type DriverTab = 'orders' | 'payments' | 'notifications' | 'profile';
+type PaymentHistoryFilter = 'all' | 'cash' | 'digital' | 'clearance';
 
 interface DriverDashboardViewProps {
   currentUser: UserProfile;
   driverProfile: DriverProfile | null;
   vehicles: Vehicle[];
   bookings: Booking[];
+  settlements?: DriverCashSettlement[];
   notifications: AppNotification[];
   liveLocation: DriverLiveLocation | null;
   lang: Language;
@@ -148,6 +160,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
   driverProfile,
   vehicles,
   bookings,
+  settlements = [],
   notifications,
   liveLocation,
   lang,
@@ -162,6 +175,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
   onMarkAllNotificationsRead,
 }) => {
   const [tab, setTab] = useState<DriverTab>('orders');
+  const [paymentFilter, setPaymentFilter] = useState<PaymentHistoryFilter>('all');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [gpsActive, setGpsActive] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
@@ -242,6 +256,43 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
     () => notifications.filter((n) => !n.read),
     [notifications]
   );
+
+  const driverTransactions = useMemo(
+    () => getDriverTransactions(bookings, driverScopeProfile, vehicles),
+    [bookings, driverScopeProfile, vehicles]
+  );
+
+  const driverSettlements = useMemo(
+    () => getDriverSettlementsForScope(settlements, driverScopeProfile),
+    [settlements, driverScopeProfile]
+  );
+
+  const cashBalanceSummary = useMemo(
+    () =>
+      computeDriverCashBalance(
+        bookings,
+        settlements,
+        driverScopeProfile,
+        vehicles
+      ),
+    [bookings, settlements, driverScopeProfile, vehicles]
+  );
+
+  const filteredLedgerEntries = useMemo(() => {
+    const all = buildDriverLedgerEntries(driverTransactions, driverSettlements);
+    if (paymentFilter === 'all') return all;
+    if (paymentFilter === 'clearance') {
+      return all.filter((item) => item.kind === 'clearance');
+    }
+    if (paymentFilter === 'cash') {
+      return all.filter(
+        (item) => item.kind === 'trip' && item.booking?.paymentMethod === 'Cash'
+      );
+    }
+    return all.filter(
+      (item) => item.kind === 'trip' && item.booking?.paymentMethod !== 'Cash'
+    );
+  }, [driverTransactions, driverSettlements, paymentFilter]);
 
   // Subtle audio chime + optional browser Notification when a new dispatch arrives
   useEffect(() => {
@@ -536,28 +587,40 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
         {/* Driver Floating Bottom Navigation Capsule */}
         <nav
           aria-label="Driver navigation"
-          className="fixed bottom-3 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[calc(100%-2rem)] sm:max-w-md z-40 h-16 px-2 rounded-full liquid-glass-yellow grid grid-cols-3 items-center transition-[background-color,box-shadow,border-color] duration-200"
+          className="fixed bottom-3 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[calc(100%-2rem)] sm:max-w-lg z-40 h-16 px-1.5 sm:px-2 rounded-full liquid-glass-yellow grid grid-cols-4 items-center transition-[background-color,box-shadow,border-color] duration-200"
         >
           {(
             [
               {
                 key: 'orders',
                 shortLabel: lang === 'my' ? 'ခရီးစဉ်' : 'Dispatches',
-                label: lang === 'my' ? 'ခရီးစဉ်များ' : 'My Dispatches',
+                label: lang === 'my' ? 'ခရီးစဉ်များ' : 'Dispatches',
                 icon: <ClipboardList className="h-[18px] w-[18px] shrink-0" />,
-                badge: activeTripBookings.length || assignedBookings.filter((b) => normalizeBookingDispatchStatus(b) === 'assigned').length,
+                badge:
+                  activeTripBookings.length ||
+                  assignedBookings.filter(
+                    (b) => normalizeBookingDispatchStatus(b) === 'assigned'
+                  ).length,
+              },
+              {
+                key: 'payments',
+                shortLabel: lang === 'my' ? 'ငွေစာရင်း' : 'Payments',
+                label: lang === 'my' ? 'ငွေစာရင်း' : 'Payments',
+                icon: <Wallet className="h-[18px] w-[18px] shrink-0" />,
+                badge: cashBalanceSummary.cashBalanceOwedMmk > 0 ? 1 : 0,
+                dotOnlyBadge: true,
               },
               {
                 key: 'notifications',
                 shortLabel: lang === 'my' ? 'သတိပေး' : 'Alerts',
-                label: lang === 'my' ? 'အကြောင်းကြားချက်' : 'Alerts',
+                label: lang === 'my' ? 'သတိပေးချက်' : 'Alerts',
                 icon: <Bell className="h-[18px] w-[18px] shrink-0" />,
                 badge: unreadNotifs.length,
               },
               {
                 key: 'profile',
                 shortLabel: lang === 'my' ? 'ပရိုဖိုင်' : 'Profile',
-                label: lang === 'my' ? 'ကိုယ်ရေးအချက်အလက်' : 'Driver Profile',
+                label: lang === 'my' ? 'ပရိုဖိုင်' : 'Profile',
                 icon: <UserRound className="h-[18px] w-[18px] shrink-0" />,
               },
             ] as {
@@ -566,6 +629,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
               label: string;
               icon: React.ReactNode;
               badge?: number;
+              dotOnlyBadge?: boolean;
             }[]
           ).map((item) => {
             const active = tab === item.key;
@@ -573,6 +637,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
               <button
                 key={item.key}
                 type="button"
+                data-testid={`driver-nav-${item.key}`}
                 onClick={() => setTab(item.key)}
                 aria-current={active ? 'page' : undefined}
                 className={`relative h-12 mx-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all interactive-press cursor-pointer ${
@@ -584,9 +649,17 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                 <span className="relative inline-flex items-center justify-center">
                   {item.icon}
                   {item.badge && item.badge > 0 ? (
-                    <span className="absolute -top-1 -right-2.5 h-4 min-w-[16px] rounded-full bg-red-600 px-1 text-[9px] font-extrabold text-white flex items-center justify-center tabular-nums">
-                      {item.badge}
-                    </span>
+                    item.dotOnlyBadge ? (
+                      <span
+                        className={`absolute -top-0.5 -right-1.5 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ${
+                          active ? 'ring-[#1E2538]' : 'ring-[#FFCE00]'
+                        }`}
+                      />
+                    ) : (
+                      <span className="absolute -top-1 -right-2.5 h-4 min-w-[16px] rounded-full bg-red-600 px-1 text-[9px] font-extrabold text-white flex items-center justify-center tabular-nums">
+                        {item.badge}
+                      </span>
+                    )
                   ) : null}
                 </span>
                 <span className="sm:hidden text-[10px] font-extrabold tracking-tight whitespace-nowrap leading-none">
@@ -879,7 +952,250 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
           </div>
         )}
 
-        {/* TAB 2: NOTIFICATIONS */}
+        {/* TAB 2: PAYMENTS & CASH BALANCE CREDIT */}
+        {tab === 'payments' && (
+          <div data-testid="driver-payments-section" className="space-y-4">
+            {/* Cash Balance Credit Owed to Company Hero Card */}
+            <section className="rounded-3xl bg-[#1E2538] text-white p-5 sm:p-6 shadow-lg border border-slate-800 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#FFCE00]">
+                    <Banknote className="h-4 w-4" />
+                    {lang === 'my'
+                      ? 'ကုမ္ပဏီသို့ ပြန်ပေးရန်ကျန် Cash လက်ကျန်'
+                      : 'Cash Balance Owed to Company'}
+                  </span>
+                  <p
+                    data-testid="driver-payments-owed-amount"
+                    className="font-mono text-2xl sm:text-3xl font-extrabold mt-1 tabular-nums text-white"
+                  >
+                    {formatMmk(cashBalanceSummary.cashBalanceOwedMmk)}
+                  </p>
+                  <p className="text-xs text-slate-300 mt-1">
+                    {cashBalanceSummary.cashBalanceOwedMmk > 0
+                      ? lang === 'my'
+                        ? 'Cash ငွေသားဖြင့် ကောက်ခံထားပြီး ကုမ္ပဏီသို့ မရှင်းရသေးသော လက်ကျန်ငွေ ဖြစ်ပါသည်။'
+                        : 'Collected from Cash bookings and awaiting clearance with Company Admin.'
+                      : cashBalanceSummary.cashCreditOverpaidMmk > 0
+                        ? lang === 'my'
+                          ? `ကုမ္ပဏီဘက်မှ ပြန်အမ်းရန် / Credit လက်ကျန်: ${formatMmk(cashBalanceSummary.cashCreditOverpaidMmk)}`
+                          : `Credit over-remitted: ${formatMmk(cashBalanceSummary.cashCreditOverpaidMmk)}`
+                        : lang === 'my'
+                          ? 'လက်ရှိ Cash လက်ကျန် အားလုံး ရှင်းလင်းပြီး ဖြစ်ပါသည်။'
+                          : 'All collected cash trips are cleared with Company Admin.'}
+                  </p>
+                </div>
+
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold shrink-0 ${
+                    cashBalanceSummary.cashBalanceOwedMmk > 0
+                      ? 'bg-[#FFCE00] text-[#1E2538]'
+                      : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                  }`}
+                >
+                  {cashBalanceSummary.cashBalanceOwedMmk > 0
+                    ? lang === 'my'
+                      ? 'ရှင်းရန်ကျန်ရှိ'
+                      : 'Balance Due'
+                    : lang === 'my'
+                      ? 'ရှင်းပြီး'
+                      : 'All Clear'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 sm:gap-2.5 pt-3 border-t border-white/10">
+                <div className="rounded-2xl bg-white/5 p-2.5 sm:p-3 flex flex-col justify-between gap-1">
+                  <span className="block text-[10px] font-bold uppercase text-slate-400 leading-tight">
+                    <span className="sm:hidden">{lang === 'my' ? 'ကောက်ခံ' : 'Collected'}</span>
+                    <span className="hidden sm:inline">{lang === 'my' ? 'Cash ကောက်ခံ' : 'Cash Collected'}</span>
+                  </span>
+                  <div>
+                    <span className="font-mono text-sm sm:text-base font-extrabold text-[#FFCE00] tabular-nums block leading-none">
+                      {cashBalanceSummary.cashCollectedMmk.toLocaleString('en-US')}
+                    </span>
+                    <span className="text-[10px] font-bold text-[#FFCE00]/70">MMK</span>
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white/5 p-2.5 sm:p-3 flex flex-col justify-between gap-1">
+                  <span className="block text-[10px] font-bold uppercase text-slate-400 leading-tight">
+                    <span className="sm:hidden">{lang === 'my' ? 'ရှင်းပြီး' : 'Cleared'}</span>
+                    <span className="hidden sm:inline">{lang === 'my' ? 'ရှင်းပြီးငွေ' : 'Cleared'}</span>
+                  </span>
+                  <div>
+                    <span className="font-mono text-sm sm:text-base font-extrabold text-emerald-300 tabular-nums block leading-none">
+                      {cashBalanceSummary.cashClearedMmk.toLocaleString('en-US')}
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-300/70">MMK</span>
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white/5 p-2.5 sm:p-3 flex flex-col justify-between gap-1">
+                  <span className="block text-[10px] font-bold uppercase text-slate-400 leading-tight">
+                    <span className="sm:hidden">{lang === 'my' ? 'Digital' : 'Digital'}</span>
+                    <span className="hidden sm:inline">{lang === 'my' ? 'Digital ပေးချေ' : 'Digital Trips'}</span>
+                  </span>
+                  <div>
+                    <span className="font-mono text-sm sm:text-base font-extrabold text-sky-300 tabular-nums block leading-none">
+                      {cashBalanceSummary.digitalTotalMmk.toLocaleString('en-US')}
+                    </span>
+                    <span className="text-[10px] font-bold text-sky-300/70">MMK</span>
+                  </div>
+                </div>
+              </div>
+
+              {cashBalanceSummary.cashPendingMmk > 0 && (
+                <p className="text-[11px] font-semibold text-amber-200 bg-amber-500/15 border border-amber-400/25 rounded-xl px-3 py-2 tabular-nums">
+                  {lang === 'my'
+                    ? `မကောက်ခံရသေးသော Cash ခရီးစဉ်များ: ${formatMmk(cashBalanceSummary.cashPendingMmk)} (ခရီးသည်ကြိုပြီးပါက လက်ကျန်ထဲသို့ ထည့်သွင်းပါမည်)`
+                    : `Upcoming Cash bookings not yet picked up: ${formatMmk(cashBalanceSummary.cashPendingMmk)} (added to owed balance once picked up, completed, or marked Paid).`}
+                </p>
+              )}
+            </section>
+
+            {/* Unified Transaction History */}
+            <section className="rounded-3xl bg-white dark:bg-[#131B2E] border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-base font-extrabold text-[#1E2538] dark:text-white">
+                  {lang === 'my' ? 'ငွေပေးချေမှု မှတ်တမ်း' : 'Transaction History'}
+                </h2>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', en: 'All', my: 'အားလုံး' },
+                      { id: 'cash', en: 'Cash', my: 'Cash' },
+                      { id: 'digital', en: 'Digital', my: 'Digital' },
+                      { id: 'clearance', en: 'Clearances', my: 'ငွေရှင်း' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setPaymentFilter(f.id)}
+                      className={`min-h-[32px] rounded-xl px-3 text-xs font-extrabold cursor-pointer transition-colors ${
+                        paymentFilter === f.id
+                          ? 'bg-[#1E2538] text-[#FFCE00]'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {lang === 'my' ? f.my : f.en}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredLedgerEntries.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 p-8 text-center space-y-1.5">
+                  <Wallet className="h-8 w-8 text-slate-300 dark:text-slate-600 mx-auto" />
+                  <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                    {lang === 'my'
+                      ? 'ငွေစာရင်းမှတ်တမ်း မရှိသေးပါ။'
+                      : 'No transactions match this filter yet.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5" data-testid="driver-transactions-list">
+                  {filteredLedgerEntries.map((entry) => {
+                    if (entry.kind === 'clearance' && entry.settlement) {
+                      const s = entry.settlement;
+                      return (
+                        <article
+                          key={entry.id}
+                          className="rounded-2xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                <BadgeCheck className="h-3 w-3" />
+                                {lang === 'my' ? 'ငွေရှင်းပြီး' : 'Cash Cleared'}
+                              </span>
+                              <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                {s.date}
+                              </span>
+                            </div>
+                            <p className="text-xs font-bold text-[#1E2538] dark:text-slate-100">
+                              {s.note ||
+                                (lang === 'my'
+                                  ? 'Admin မှ Cash လက်ခံရှင်းလင်းပြီး'
+                                  : 'Cash handed over & cleared by Admin')}
+                            </p>
+                          </div>
+                          <span className="font-mono text-sm font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0">
+                            -{formatMmk(s.amountMmk)}
+                          </span>
+                        </article>
+                      );
+                    }
+
+                    if (!entry.booking) return null;
+                    const bk = entry.booking;
+                    const isCash = bk.paymentMethod === 'Cash';
+                    const cashHeld = isCashCollectedByDriver(bk);
+                    const isPaid = bk.paymentStatus === 'paid';
+                    return (
+                      <article
+                        key={entry.id}
+                        className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-[#F5F6FA]/70 dark:bg-slate-800/40 p-3.5 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-xs font-extrabold text-red-600 dark:text-[#FFCE00]">
+                              {bk.referenceCode}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                                isCash
+                                  ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200'
+                                  : 'bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-200'
+                              }`}
+                            >
+                              {bk.paymentMethod}
+                            </span>
+                            {isPaid && (
+                              <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/70 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                                {lang === 'my' ? 'Paid' : 'Paid'}
+                              </span>
+                            )}
+                            {isCash && cashHeld && (
+                              <span className="rounded-full bg-slate-200 dark:bg-slate-700 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-200">
+                                {lang === 'my' ? 'လက်ဝယ်ရှိ' : 'Cash Collected'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-bold text-[#1E2538] dark:text-white truncate">
+                            {getRouteLabel(bk.route, lang)} · {bk.passengerName}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            {bk.date} · {formatTimeDisplay(bk.time)} · {bk.status}
+                          </p>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="font-mono text-sm font-extrabold text-[#1E2538] dark:text-[#FFCE00] tabular-nums block">
+                            {formatMmk(bk.totalFareMmk)}
+                          </span>
+                          <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                            {isCash
+                              ? cashHeld
+                                ? lang === 'my'
+                                  ? 'ကုမ္ပဏီသို့ပေးရန်'
+                                  : 'Owed to Company'
+                                : lang === 'my'
+                                  ? 'မကောက်ခံရသေး'
+                                  : 'Pending Pickup'
+                              : lang === 'my'
+                                ? 'ကုမ္ပဏီတိုက်ရိုက်'
+                                : 'Direct to Company'}
+                          </span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* TAB 3: NOTIFICATIONS */}
         {tab === 'notifications' && (
           <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -953,9 +1269,9 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3.5">
-                {driverProfile?.photoUrl ? (
+                {driverProfile?.photoDataUrl || driverProfile?.photoUrl ? (
                   <img
-                    src={driverProfile.photoUrl}
+                    src={driverProfile.photoDataUrl || driverProfile.photoUrl}
                     alt={driverProfile.fullName}
                     className="h-16 w-16 rounded-2xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                   />

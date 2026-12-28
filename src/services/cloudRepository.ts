@@ -36,6 +36,7 @@ import type {
   BookingStatus,
   CarConflictSlot,
   DispatchStatus,
+  DriverCashSettlement,
   DriverLiveLocation,
   DriverProfile,
   NotificationKind,
@@ -72,6 +73,7 @@ export const COLLECTIONS = {
   admins: 'admins',
   drivers: 'drivers',
   driverLocations: 'driver_locations',
+  driverSettlements: 'driver_settlements',
   notifications: 'notifications',
 } as const;
 
@@ -1407,6 +1409,9 @@ export const cloudRepository = {
   async saveDriver(driver: DriverProfile): Promise<void> {
     if (!firestoreDb) return;
     const emailId = normalizeEmail(driver.email);
+    if (driver.photoDataUrl && !isSafePhotoDataUrl(driver.photoDataUrl)) {
+      throw new Error('Driver photo is too large for Firestore. Please upload a smaller image.');
+    }
     try {
       await setDoc(
         doc(firestoreDb, COLLECTIONS.drivers, emailId),
@@ -1430,6 +1435,90 @@ export const cloudRepository = {
       await deleteDoc(doc(firestoreDb, COLLECTIONS.drivers, emailId));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `${COLLECTIONS.drivers}/${emailId}`);
+      throw error;
+    }
+  },
+
+  subscribeDriverSettlements(
+    onUpdate: (settlements: DriverCashSettlement[]) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser) return () => {};
+    return onSnapshot(
+      query(collection(firestoreDb, COLLECTIONS.driverSettlements), limit(400)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as DriverCashSettlement), id: d.id }))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        onUpdate(list);
+      },
+      (err) => {
+        if (!isPermissionDenied(err)) {
+          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.driverSettlements);
+        }
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  },
+
+  subscribeMyDriverSettlements(
+    email: string,
+    onUpdate: (settlements: DriverCashSettlement[]) => void,
+    onError?: (err: Error) => void
+  ): () => void {
+    if (!firestoreDb || !firebaseAuth?.currentUser || !email) return () => {};
+    const emailLower = normalizeEmail(email);
+    return onSnapshot(
+      query(
+        collection(firestoreDb, COLLECTIONS.driverSettlements),
+        where('driverEmail', '==', emailLower),
+        limit(200)
+      ),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as DriverCashSettlement), id: d.id }))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        onUpdate(list);
+      },
+      (err) => {
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  },
+
+  async saveDriverSettlement(settlement: DriverCashSettlement): Promise<void> {
+    if (!firestoreDb) return;
+    const id = settlement.id;
+    try {
+      await setDoc(
+        doc(firestoreDb, COLLECTIONS.driverSettlements, id),
+        stripUndefined({
+          ...settlement,
+          id,
+          driverEmail: normalizeEmail(settlement.driverEmail),
+          recordedBy: normalizeEmail(settlement.recordedBy),
+        })
+      );
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.WRITE,
+        `${COLLECTIONS.driverSettlements}/${id}`
+      );
+      throw error;
+    }
+  },
+
+  async deleteDriverSettlement(id: string): Promise<void> {
+    if (!firestoreDb) return;
+    try {
+      await deleteDoc(doc(firestoreDb, COLLECTIONS.driverSettlements, id));
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.DELETE,
+        `${COLLECTIONS.driverSettlements}/${id}`
+      );
       throw error;
     }
   },

@@ -81,6 +81,7 @@ export interface DriverProfile {
   role: 'driver';
   fullName: string;
   photoUrl?: string;
+  photoDataUrl?: string; // Resized JPEG data URL stored in Firestore for Spark Plan
   nrc: string;
   licenseNumber: string;
   licenseExpiryDate: string; // YYYY-MM-DD
@@ -98,6 +99,30 @@ export interface DriverProfile {
   addedBy: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DriverCashSettlement {
+  id: string;
+  driverEmail: string;
+  driverId: string;
+  driverName: string;
+  amountMmk: number;
+  date: string; // YYYY-MM-DD
+  note?: string;
+  recordedBy: string;
+  createdAt: string;
+}
+
+export interface DriverCashBalanceSummary {
+  cashCollectedMmk: number;
+  cashPendingMmk: number;
+  cashClearedMmk: number;
+  cashBalanceOwedMmk: number;
+  cashCreditOverpaidMmk: number;
+  digitalTotalMmk: number;
+  totalGrossMmk: number;
+  cashTripsCount: number;
+  completedTripsCount: number;
 }
 
 export interface DriverLiveLocation {

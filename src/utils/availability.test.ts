@@ -5,13 +5,18 @@ import {
   canBookSeats,
   checkTripScheduleConflict,
   checkVehicleCharterAvailability,
+  clampToMinPrebookDate,
   computeDailyAnalytics,
   computeEtaTime,
+  findNextAvailableCharterDate,
+  getMinPrebookDate,
+  getPrebookDateChips,
   getRouteEndpoints,
   getRouteLabel,
   getSeatLayout,
   getTripSeatCounts,
   getTripSeatManifest,
+  getUpcomingRouteTrips,
   getVehicleBusySlots,
   syncVehicleActiveSlots,
   timesOverlap,
@@ -372,6 +377,63 @@ test('computeActiveRouteCamera centers short, edge, and long routes at (400, 122
     assert.ok(Math.max(pOrig.y, pDest.y) <= 174);
   }
 });
+
+test('pre-book date helpers start from tomorrow and clamp today/past dates', () => {
+  const minDate = getMinPrebookDate(new Date(2026, 11, 28, 10, 0));
+  assert.equal(minDate, '2026-12-29');
+
+  const chips = getPrebookDateChips('2026-12-28', 7);
+  assert.equal(chips.length, 7);
+  assert.equal(chips[0], '2026-12-29');
+  assert.equal(chips[6], '2027-01-04');
+
+  assert.equal(clampToMinPrebookDate('2026-12-28', minDate), '2026-12-29');
+  assert.equal(clampToMinPrebookDate('2026-12-20', minDate), '2026-12-29');
+  assert.equal(clampToMinPrebookDate('2026-12-30', minDate), '2026-12-30');
+});
+
+test('getUpcomingRouteTrips lists future trips on other days excluding selected date and cancelled trips', () => {
+  const trips: Trip[] = [
+    { ...sampleTrip, id: 't-today', date: '2026-12-28', departureTime: '06:30' },
+    { ...sampleTrip, id: 't-tmr', date: '2026-12-29', departureTime: '07:00' },
+    { ...sampleTrip, id: 't-d2-b', date: '2026-12-30', departureTime: '14:00' },
+    { ...sampleTrip, id: 't-d2-a', date: '2026-12-30', departureTime: '08:00' },
+    { ...sampleTrip, id: 't-cancel', date: '2026-12-30', departureTime: '09:00', status: 'cancelled' },
+    { ...sampleTrip, id: 't-other-route', route: 'ygn-tgo', date: '2026-12-30', departureTime: '08:00' },
+  ];
+  const list = getUpcomingRouteTrips(trips, 'tgo-ygn', '2026-12-29', '2026-12-29');
+  assert.deepEqual(
+    list.map((t) => t.id),
+    ['t-d2-a', 't-d2-b']
+  );
+});
+
+test('findNextAvailableCharterDate skips dates with conflicting trips or charter bookings', () => {
+  const veh: Vehicle = {
+    id: 'veh-test',
+    name: 'EV 01',
+    model: 'Toyota bZ3X',
+    plateNumber: '1R-0001',
+    layout: '5-seater',
+    batteryRangeKm: 500,
+    batteryNote: 'Full',
+    charterPriceMmk: 195000,
+    photoUrl: '/test.jpg',
+    color: 'White',
+    features: [],
+    driverName: 'Ko Test',
+    driverPhone: '091234567',
+    active: true,
+    activeSlots: [],
+  };
+  const trips: Trip[] = [
+    { ...sampleTrip, id: 't-29', vehicleId: 'veh-test', date: '2026-12-29', departureTime: '08:00' },
+    { ...sampleTrip, id: 't-30', vehicleId: 'veh-test', date: '2026-12-30', departureTime: '09:00' },
+  ];
+  const next = findNextAvailableCharterDate(veh, trips, [], '2026-12-29', '08:30');
+  assert.equal(next, '2026-12-31');
+});
+
 
 
 

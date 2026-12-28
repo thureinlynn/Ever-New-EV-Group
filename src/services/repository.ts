@@ -3,6 +3,7 @@ import type {
   AdminAccount,
   AppDatabase,
   AppNotification,
+  DriverCashSettlement,
   DriverLiveLocation,
   DriverProfile,
   ExpenseEntry,
@@ -16,6 +17,7 @@ const USERS_KEY = 'evernew_ev_users_v1';
 const ADMINS_KEY = 'evernew_ev_admins_v1';
 const DRIVERS_KEY = 'evernew_ev_drivers_v1';
 const DRIVER_LOCATIONS_KEY = 'evernew_ev_driver_locations_v1';
+const DRIVER_SETTLEMENTS_KEY = 'evernew_ev_driver_settlements_v1';
 const EXPENSES_KEY = 'evernew_ev_expenses_v1';
 const NOTIFICATIONS_KEY = 'evernew_ev_notifications_v1';
 const NOTIF_READ_IDS_KEY = 'evernew_ev_notif_read_ids_v1';
@@ -464,6 +466,32 @@ export const appRepository = {
     if (!isBrowser()) return;
     try {
       window.localStorage.setItem(NOTIF_DISMISSED_IDS_KEY, JSON.stringify(ids.slice(-300)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  },
+
+  // --- Driver Cash Clearance Settlements ---
+
+  loadDriverSettlements(): DriverCashSettlement[] {
+    if (!isBrowser()) return [];
+    try {
+      const raw = window.localStorage.getItem(DRIVER_SETTLEMENTS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as DriverCashSettlement[]) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveDriverSettlements(settlements: DriverCashSettlement[]): void {
+    if (!isBrowser()) return;
+    try {
+      window.localStorage.setItem(
+        DRIVER_SETTLEMENTS_KEY,
+        JSON.stringify(settlements.slice(0, 500))
+      );
     } catch {
       // Ignore storage quota errors
     }

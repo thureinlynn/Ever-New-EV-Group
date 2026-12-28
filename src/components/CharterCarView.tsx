@@ -42,12 +42,18 @@ import {
 } from '../data/routesConfig';
 import {
   checkVehicleCharterAvailability,
+  clampToMinPrebookDate,
+  findNextAvailableCharterDate,
   formatMmk,
   formatTimeDisplay,
+  getDateChipInfo,
+  getMinPrebookDate,
+  getPrebookDateChips,
   getRouteEndpoints,
   getRouteLabel,
   getVehicleBusySlots,
   timesOverlap,
+  toLocalDateString,
   VEHICLE_TURNAROUND_MINUTES,
 } from '../utils/availability';
 import { REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
@@ -138,6 +144,10 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
     };
   }, []);
 
+  const todayStr = toLocalDateString(new Date());
+  const minPrebookDate = useMemo(() => getMinPrebookDate(), []);
+  const dateChips = useMemo(() => getPrebookDateChips(todayStr, 7), [todayStr]);
+
   const activeCities = useMemo(() => getActiveCities(), []);
   const routeConfig = useMemo(() => resolveRouteConfig(route), [route]);
   const dynamicDistanceLabel = formatDistanceLabel(routeConfig.distanceKm, lang);
@@ -147,6 +157,24 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
     () => vehicles.filter((v) => v.active),
     [vehicles]
   );
+
+  const availableCarsCountByDate = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const d of dateChips) {
+      let free = 0;
+      for (const vehicle of activeVehicles) {
+        const base = checkVehicleCharterAvailability(vehicle.id, d, time, trips, bookings);
+        if (!base.available) continue;
+        const busySlots = getVehicleBusySlots(vehicle, trips, bookings, d);
+        const slotConflict = busySlots.find((s) =>
+          timesOverlap(s.time, time, VEHICLE_TURNAROUND_MINUTES)
+        );
+        if (!slotConflict) free += 1;
+      }
+      counts.set(d, free);
+    }
+    return counts;
+  }, [dateChips, activeVehicles, time, trips, bookings]);
 
   const availabilityRows = useMemo(() => {
     return activeVehicles.map((vehicle) => {
@@ -158,15 +186,32 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
         trips,
         bookings
       );
-      if (!base.available) return { vehicle, availability: base, busySlotsToday };
+      if (!base.available) {
+        const nextAvailableDate = findNextAvailableCharterDate(
+          vehicle,
+          trips,
+          bookings,
+          date,
+          time
+        );
+        return { vehicle, availability: base, busySlotsToday, nextAvailableDate };
+      }
       // Also honor Spark-plan public conflict slots stored on cars/{carId}
       const slotConflict = busySlotsToday.find((s) =>
         timesOverlap(s.time, time, VEHICLE_TURNAROUND_MINUTES)
       );
       if (slotConflict) {
+        const nextAvailableDate = findNextAvailableCharterDate(
+          vehicle,
+          trips,
+          bookings,
+          date,
+          time
+        );
         return {
           vehicle,
           busySlotsToday,
+          nextAvailableDate,
           availability: {
             available: false,
             conflict: {
@@ -180,7 +225,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
           },
         };
       }
-      return { vehicle, availability: base, busySlotsToday };
+      return { vehicle, availability: base, busySlotsToday, nextAvailableDate: null };
     });
   }, [activeVehicles, date, time, trips, bookings]);
 
@@ -382,9 +427,15 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
               </label>
               <input
                 id="charter-date"
+                data-testid="charter-date-input"
                 type="date"
+                min={minPrebookDate}
                 value={date}
-                onChange={(e) => e.target.value && onChangeDate(e.target.value)}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    onChangeDate(clampToMinPrebookDate(e.target.value, minPrebookDate));
+                  }
+                }}
                 className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F5F6FA] dark:bg-slate-800 px-3.5 font-semibold text-[#1E2538] dark:text-slate-100 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-[#FFCE00] focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/30 transition-colors"
               />
             </div>
@@ -404,6 +455,55 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                 className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-[#F5F6FA] dark:bg-slate-800 px-3.5 font-semibold text-[#1E2538] dark:text-slate-100 tabular-nums focus:bg-white dark:focus:bg-slate-900 focus:border-[#FFCE00] focus:outline-none focus:ring-2 focus:ring-[#FFCE00]/30 transition-colors"
               />
             </div>
+          </div>
+
+          {/* 7-Day Pre-Book Date Strip (Starts from Tomorrow) */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {dateChips.map((d, idx) => {
+              const info = getDateChipInfo(d, lang);
+              const active = d === date;
+              const freeCount = availableCarsCountByDate.get(d) ?? 0;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => onChangeDate(d)}
+                  className={`min-h-[54px] min-w-[72px] shrink-0 rounded-2xl border px-2.5 py-1.5 flex flex-col items-center justify-center interactive-press cursor-pointer ${
+                    active
+                      ? 'bg-[#FFCE00] text-[#1E2538] border-[#FFCE00] shadow-xs'
+                      : 'bg-white dark:bg-slate-800/80 text-[#1E2538] dark:text-slate-200 border-slate-200/80 dark:border-slate-700 hover:border-[#FFCE00]'
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-bold leading-none ${
+                      active ? 'text-[#1E2538]/80' : 'text-slate-400'
+                    }`}
+                  >
+                    {idx === 0 ? t.common.tomorrow : info.weekday}
+                  </span>
+                  <span className="text-xs font-extrabold tabular-nums mt-1 leading-none">
+                    {info.dayNum} {info.monthShort}
+                  </span>
+                  <span className="mt-1 text-[9px] font-bold leading-none tabular-nums">
+                    {freeCount > 0 ? (
+                      <span
+                        className={
+                          active
+                            ? 'text-[#1E2538]/80'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }
+                      >
+                        {freeCount} {lang === 'my' ? 'စီးအား' : 'free'}
+                      </span>
+                    ) : (
+                      <span className="text-red-500">
+                        {lang === 'my' ? 'ပြည့်' : 'Full'}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           {pickerTarget && (
@@ -488,7 +588,7 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
 
         {/* Merged EV Fleet & Charter Availability Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {availabilityRows.map(({ vehicle, availability, busySlotsToday }, idx) => {
+        {availabilityRows.map(({ vehicle, availability, busySlotsToday, nextAvailableDate }, idx) => {
           const isAvail = availability.available;
           const conflict = availability.conflict;
           const imgSrc = vehicle.photoUrl || vehicle.photoDataUrl || '';
@@ -639,14 +739,27 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                   </div>
 
                   {!isAvail && conflict && (
-                    <div className="rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 px-3 py-2 text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
-                      <AlertCircle className="h-4 w-4 shrink-0" />
-                      <span className="font-semibold">
-                        {conflict.kind === 'charter'
-                          ? t.charter.blockedReasonCharter
-                          : t.charter.blockedReasonTrip}{' '}
-                        · {formatTimeDisplay(conflict.time)} ({conflict.referenceId})
+                    <div className="rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 px-3 py-2 text-xs text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 font-semibold">
+                        <AlertCircle className="h-4 w-4 shrink-0" />
+                        <span>
+                          {conflict.kind === 'charter'
+                            ? t.charter.blockedReasonCharter
+                            : t.charter.blockedReasonTrip}{' '}
+                          · {formatTimeDisplay(conflict.time)} ({conflict.referenceId})
+                        </span>
                       </span>
+                      {nextAvailableDate && (
+                        <button
+                          type="button"
+                          onClick={() => onChangeDate(nextAvailableDate)}
+                          className="min-h-[28px] rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-700 px-2.5 text-[11px] font-extrabold text-[#1E2538] dark:text-[#FFCE00] hover:bg-[#FFF6CC] cursor-pointer"
+                        >
+                          {lang === 'my'
+                            ? `${nextAvailableDate} အားသည် →`
+                            : `Free ${nextAvailableDate} →`}
+                        </button>
+                      )}
                     </div>
                   )}
 

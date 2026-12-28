@@ -5,6 +5,7 @@ import { EV_VISUALS, REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
 export function buildSeedDatabase(): AppDatabase {
   const today = toLocalDateString(new Date());
   const tomorrow = addDays(today, 1);
+  const dayAfter = addDays(today, 2);
 
   const vehicles: Vehicle[] = [
     {
@@ -190,6 +191,45 @@ export function buildSeedDatabase(): AppDatabase {
       pricing: { front: 36000, window: 31000, middle: 26000 },
       lockedSeatIds: [],
       notes: 'Naypyitaw to Mandalay Kywe Se Kan express',
+    },
+    {
+      id: 'trip-tomorrow-tgo-2',
+      vehicleId: 'veh-bz3x',
+      route: 'tgo-ygn',
+      originCityId: 'taungoo',
+      destinationCityId: 'yangon',
+      date: tomorrow,
+      departureTime: '11:30',
+      etaDurationMinutes: 270,
+      pricing: { front: 38000, window: 33000, middle: 27000 },
+      lockedSeatIds: [],
+      notes: 'Midday pre-book express · Taungoo → Yangon',
+    },
+    {
+      id: 'trip-day2-tgo-1',
+      vehicleId: 'veh-aiony',
+      route: 'tgo-ygn',
+      originCityId: 'taungoo',
+      destinationCityId: 'yangon',
+      date: dayAfter,
+      departureTime: '06:30',
+      etaDurationMinutes: 270,
+      pricing: { front: 36000, window: 31000, middle: 26000 },
+      lockedSeatIds: [],
+      notes: 'Advance morning EV express · Taungoo → Yangon',
+    },
+    {
+      id: 'trip-day2-ygn-1',
+      vehicleId: 'veh-bz3x',
+      route: 'ygn-tgo',
+      originCityId: 'yangon',
+      destinationCityId: 'taungoo',
+      date: dayAfter,
+      departureTime: '14:00',
+      etaDurationMinutes: 270,
+      pricing: { front: 38000, window: 33000, middle: 27000 },
+      lockedSeatIds: [],
+      notes: 'Advance afternoon EV express · Yangon → Taungoo',
     },
   ];
 

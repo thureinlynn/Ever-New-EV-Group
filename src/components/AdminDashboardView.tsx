@@ -50,6 +50,7 @@ import type {
   Booking,
   BookingStatus,
   BookingType,
+  DriverCashSettlement,
   DriverLiveLocation,
   DriverProfile,
   ExpenseEntry,
@@ -133,6 +134,7 @@ interface AdminDashboardViewProps {
   admins: AdminAccount[];
   drivers?: DriverProfile[];
   driverLocations?: DriverLiveLocation[];
+  driverSettlements?: DriverCashSettlement[];
   expenses: ExpenseEntry[];
   lang: Language;
   t: TranslationStrings;
@@ -156,6 +158,10 @@ interface AdminDashboardViewProps {
     password?: string
   ) => Promise<AdminMutationResult>;
   onDeleteDriver?: (email: string) => Promise<AdminMutationResult>;
+  onRecordCashSettlement?: (
+    settlement: DriverCashSettlement
+  ) => Promise<AdminMutationResult>;
+  onDeleteCashSettlement?: (id: string) => Promise<AdminMutationResult>;
   onPublishTrip: (trip: Trip) => Promise<AdminMutationResult>;
   onUpdateTrip: (trip: Trip) => Promise<AdminMutationResult>;
   onAdminSellSeats: (payload: {
@@ -202,6 +208,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   admins,
   drivers = [],
   driverLocations = [],
+  driverSettlements = [],
   expenses,
   lang,
   t,
@@ -219,6 +226,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onDeleteVehicle,
   onSaveDriver,
   onDeleteDriver,
+  onRecordCashSettlement,
+  onDeleteCashSettlement,
   onPublishTrip,
   onUpdateTrip,
   onAdminSellSeats,
@@ -1477,11 +1486,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <AdminDriversPanel
           drivers={drivers}
           vehicles={db.vehicles}
+          bookings={db.bookings}
+          settlements={driverSettlements}
           currentAdminEmail={currentUser.email}
           lang={lang}
           t={t}
           onSaveDriver={onSaveDriver}
           onDeleteDriver={onDeleteDriver}
+          onRecordCashSettlement={onRecordCashSettlement}
+          onDeleteCashSettlement={onDeleteCashSettlement}
         />
       )}
 

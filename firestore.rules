@@ -177,6 +177,36 @@ service cloud.firestore {
       allow delete: if isValidId(driverId) && isAdmin();
     }
 
+    // Driver cash clearance settlements recorded by Admin when driver hands over collected cash.
+    // Admins have full CRUD; active drivers can read/list ONLY their own clearance records.
+    match /driver_settlements/{settlementId} {
+      allow get: if isValidId(settlementId)
+        && (isAdmin()
+          || (isDriver()
+            && (resource.data.driverEmail == emailKey()
+              || resource.data.driverId == request.auth.uid)));
+      allow list: if isAdmin()
+        || (isDriver() && resource.data.driverEmail == emailKey());
+      allow create, update: if isValidId(settlementId)
+        && isAdmin()
+        && request.resource.data.keys().hasAll([
+          'id', 'driverEmail', 'driverId', 'driverName', 'amountMmk', 'date', 'recordedBy', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'id', 'driverEmail', 'driverId', 'driverName', 'amountMmk', 'date', 'note', 'recordedBy', 'createdAt'
+        ])
+        && request.resource.data.id == settlementId
+        && request.resource.data.driverEmail is string && request.resource.data.driverEmail.size() >= 3 && request.resource.data.driverEmail.size() <= 160
+        && request.resource.data.driverId is string && request.resource.data.driverId.size() <= 128
+        && request.resource.data.driverName is string && request.resource.data.driverName.size() >= 1 && request.resource.data.driverName.size() <= 120
+        && request.resource.data.amountMmk is number && request.resource.data.amountMmk > 0
+        && isValidDate(request.resource.data.date)
+        && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 200))
+        && request.resource.data.recordedBy is string && request.resource.data.recordedBy.size() <= 160
+        && request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 64;
+      allow delete: if isValidId(settlementId) && isAdmin();
+    }
+
     // Public can browse scheduled trips; admins publish/edit/delete.
     // During seat transactions, signed-in customer booking updates only bookedSeatIds.
     match /trips/{tripId} {
