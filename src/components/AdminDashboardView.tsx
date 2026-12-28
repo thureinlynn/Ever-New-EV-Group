@@ -553,9 +553,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const activeOpsCount = useMemo(
     () =>
       db.bookings.filter((b) => {
-        if (b.status === 'Cancelled' || b.status === 'Pending') return false;
+        if (b.status === 'Cancelled' || b.status === 'Completed') return false;
         const ds = normalizeBookingDispatchStatus(b);
-        return ds === 'assigned' || ds === 'en_route_pickup' || ds === 'picked_up';
+        return ds !== 'completed';
       }).length,
     [db.bookings]
   );
@@ -1481,6 +1481,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           lang={lang}
           t={t}
           onInspectBooking={onInspectBooking}
+          onUpdateBookingStatus={onUpdateBookingStatus}
+          onApproveDispatchBooking={onApproveDispatchBooking}
+          onConfirmPayment={onConfirmPayment}
         />
       )}
 
