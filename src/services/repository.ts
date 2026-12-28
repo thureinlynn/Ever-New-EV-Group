@@ -96,6 +96,18 @@ export const appRepository = {
   resetDemoData(): AppDatabase {
     const seed = buildSeedDatabase();
     this.saveDatabase(seed);
+    if (isBrowser()) {
+      try {
+        window.localStorage.removeItem(NOTIFICATIONS_KEY);
+        window.localStorage.removeItem(NOTIF_READ_IDS_KEY);
+        window.localStorage.removeItem(NOTIF_DISMISSED_IDS_KEY);
+        window.localStorage.removeItem(DRIVER_LOCATIONS_KEY);
+        window.localStorage.removeItem(DRIVER_SETTLEMENTS_KEY);
+        window.localStorage.setItem(EXPENSES_KEY, '[]');
+      } catch {
+        // Ignore storage quota errors gracefully
+      }
+    }
     return seed;
   },
 

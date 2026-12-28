@@ -63,6 +63,7 @@ import {
 } from './firebase';
 
 import { DEFAULT_USER_AVATAR_URL, PRIMARY_OWNER_EMAIL } from '../constants/brand';
+import { chunkItems, prepareCleanCloudSeed } from '../utils/resetPlanner';
 
 export { DEFAULT_USER_AVATAR_URL, PRIMARY_OWNER_EMAIL };
 
@@ -1175,6 +1176,137 @@ export const cloudRepository = {
     batch.set(doc(firestoreDb, COLLECTIONS.admins, PRIMARY_OWNER_EMAIL), ownerAdmin);
 
     await batch.commit();
+  },
+
+  /**
+   * Resets Cloud Firestore operational collections and re-seeds fresh cars and trips.
+   * Preserves auth-linked admins, users, and drivers so accounts stay intact.
+   * Booking deletion is only attempted by the primary owner (enforced by firestore.rules).
+   */
+  async resetCloudDemoData(
+    seed: AppDatabase,
+    isPrimaryOwner: boolean
+  ): Promise<{
+    cleanSeed: AppDatabase;
+    bookingsDeleted: number;
+    bookingsSkippedForNonOwner: boolean;
+    carsReset: number;
+    tripsReset: number;
+    notificationsDeleted: number;
+  }> {
+    if (!firestoreDb) throw new Error('Firebase Firestore is not configured.');
+    const db = firestoreDb;
+    const cleanSeed = prepareCleanCloudSeed(seed);
+    const seedCarIds = new Set(cleanSeed.vehicles.map((v) => v.id));
+    const seedTripIds = new Set(cleanSeed.trips.map((t) => t.id));
+
+    type BatchOp =
+      | { kind: 'delete'; col: string; id: string }
+      | { kind: 'set'; col: string; id: string; data: Record<string, unknown>; merge?: boolean };
+
+    const ops: BatchOp[] = [];
+    let bookingsDeleted = 0;
+    let notificationsDeleted = 0;
+
+    // 1. Delete stale cars/trips not in the fresh seed
+    const [carsSnap, tripsSnap, notifsSnap, locsSnap, settlementsSnap] = await Promise.all([
+      getDocs(collection(db, COLLECTIONS.cars)),
+      getDocs(collection(db, COLLECTIONS.trips)),
+      getDocs(collection(db, COLLECTIONS.notifications)),
+      getDocs(collection(db, COLLECTIONS.driverLocations)),
+      getDocs(collection(db, COLLECTIONS.driverSettlements)),
+    ]);
+
+    carsSnap.forEach((d) => {
+      if (!seedCarIds.has(d.id)) {
+        ops.push({ kind: 'delete', col: COLLECTIONS.cars, id: d.id });
+      }
+    });
+    tripsSnap.forEach((d) => {
+      if (!seedTripIds.has(d.id)) {
+        ops.push({ kind: 'delete', col: COLLECTIONS.trips, id: d.id });
+      }
+    });
+    notifsSnap.forEach((d) => {
+      ops.push({ kind: 'delete', col: COLLECTIONS.notifications, id: d.id });
+      notificationsDeleted += 1;
+    });
+    locsSnap.forEach((d) => {
+      ops.push({ kind: 'delete', col: COLLECTIONS.driverLocations, id: d.id });
+    });
+    settlementsSnap.forEach((d) => {
+      ops.push({ kind: 'delete', col: COLLECTIONS.driverSettlements, id: d.id });
+    });
+
+    // 2. Delete all bookings if primary owner (firestore.rules restricts booking deletion to primary owner)
+    if (isPrimaryOwner) {
+      const bookingsSnap = await getDocs(collection(db, COLLECTIONS.bookings));
+      bookingsSnap.forEach((d) => {
+        ops.push({ kind: 'delete', col: COLLECTIONS.bookings, id: d.id });
+        bookingsDeleted += 1;
+      });
+    }
+
+    // 3. Re-seed fresh cars and trips with empty bookedSeatIds and zero charter slots
+    for (const vehicle of cleanSeed.vehicles) {
+      ops.push({
+        kind: 'set',
+        col: COLLECTIONS.cars,
+        id: vehicle.id,
+        data: carToCloud(vehicle) as unknown as Record<string, unknown>,
+      });
+    }
+    for (const trip of cleanSeed.trips) {
+      ops.push({
+        kind: 'set',
+        col: COLLECTIONS.trips,
+        id: trip.id,
+        data: tripToCloud(trip) as unknown as Record<string, unknown>,
+      });
+    }
+
+    // 4. Ensure primary owner doc exists when owner runs reset
+    if (isPrimaryOwner) {
+      ops.push({
+        kind: 'set',
+        col: COLLECTIONS.admins,
+        id: PRIMARY_OWNER_EMAIL,
+        merge: true,
+        data: {
+          email: PRIMARY_OWNER_EMAIL,
+          displayName: 'Ever New EV Owner',
+          role: 'owner',
+          active: true,
+          addedBy: PRIMARY_OWNER_EMAIL,
+          createdAt: new Date().toISOString(),
+        },
+      });
+    }
+
+    // 5. Commit in chunks under Firestore's 500-op batch limit
+    for (const chunk of chunkItems(ops)) {
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        const ref = doc(db, op.col, op.id);
+        if (op.kind === 'delete') {
+          batch.delete(ref);
+        } else if (op.merge) {
+          batch.set(ref, op.data, { merge: true });
+        } else {
+          batch.set(ref, op.data);
+        }
+      }
+      await batch.commit();
+    }
+
+    return {
+      cleanSeed,
+      bookingsDeleted,
+      bookingsSkippedForNonOwner: !isPrimaryOwner,
+      carsReset: cleanSeed.vehicles.length,
+      tripsReset: cleanSeed.trips.length,
+      notificationsDeleted,
+    };
   },
 
   // --- Auth & User Profiles ---

@@ -2381,10 +2381,74 @@ export default function App() {
     setExpenses((prev) => prev.filter((e) => e.id !== id));
   };
 
-  const handleResetDemo = () => {
-    const seed = appRepository.resetDemoData();
-    setDb(seed);
+  const handleResetDemo = async (): Promise<AdminMutationResult & { note?: string }> => {
+    const seed = buildSeedDatabase();
+    const isCloudActive = cloudRepository.isEnabled() && currentUser?.provider !== 'demo';
+    const isPrimaryOwner =
+      (currentUser?.email ?? '').trim().toLowerCase() === PRIMARY_OWNER_EMAIL;
+
+    if (isCloudActive) {
+      try {
+        const res = await cloudRepository.resetCloudDemoData(seed, isPrimaryOwner);
+        const nextDb = res.bookingsSkippedForNonOwner
+          ? { ...res.cleanSeed, bookings: db.bookings }
+          : res.cleanSeed;
+        cloudVehiclesSyncedRef.current = true;
+        cloudTripsSyncedRef.current = true;
+        setIsCloudCatalogEmpty(false);
+        setCloudSyncError(null);
+        setExplicitNotifications([]);
+        setNotifReadIds([]);
+        setNotifDismissedIds([]);
+        setDriverLocations([]);
+        setDriverSettlements([]);
+        setExpenses([]);
+        appRepository.saveExpenses([]);
+        appRepository.saveNotifications([]);
+        appRepository.saveNotificationReadIds([]);
+        appRepository.saveNotificationDismissedIds([]);
+        appRepository.saveDriverLocations([]);
+        appRepository.saveDriverSettlements([]);
+        appRepository.saveDatabase(nextDb);
+        setDb(nextDb);
+        setSelectedTripId(null);
+        setTicketModalState(null);
+        setCatalogSyncNonce((n) => n + 1);
+        setCloudSyncNonce((n) => n + 1);
+        return {
+          ok: true,
+          note: res.bookingsSkippedForNonOwner
+            ? lang === 'my'
+              ? 'ကား၊ ခရီးစဉ်နှင့် အကြောင်းကြားချက်များကို ပြန်လည်စတင်ပြီးပါပြီ (ဘိုကင်များကို ဖျက်ရန် Primary Owner အကောင့် လိုအပ်ပါသည်)။'
+              : 'Fleet, trips, and notifications reset cleanly. Deleting existing bookings requires the Primary Owner account.'
+            : lang === 'my'
+              ? `Cloud ဒေတာအားလုံး ပြန်လည်စတင်ပြီးပါပြီ (${res.carsReset} ကား · ${res.tripsReset} ခရီးစဉ် · ${res.bookingsDeleted} ဘိုကင် ဖျက်ပြီး)။`
+              : `Cloud data reset and ready to start fresh (${res.carsReset} cars, ${res.tripsReset} trips, ${res.bookingsDeleted} bookings cleared).`,
+        };
+      } catch (err) {
+        const msg = formatSyncErr(err, 'Failed to reset cloud data.');
+        setCloudSyncError(msg);
+        return { ok: false, error: msg };
+      }
+    }
+
+    const freshLocal = appRepository.resetDemoData();
+    setDb(freshLocal);
+    setExplicitNotifications([]);
+    setNotifReadIds([]);
+    setNotifDismissedIds([]);
+    setDriverLocations([]);
+    setDriverSettlements([]);
+    setExpenses([]);
     setSelectedTripId(null);
+    setTicketModalState(null);
+    return {
+      ok: true,
+      note:
+        lang === 'my'
+          ? 'Demo ဒေတာအားလုံးကို မူလနမူနာအသစ်ဖြင့် ပြန်လည်စတင်ပြီးပါပြီ။'
+          : 'Demo data has been reset to a fresh sample dataset.',
+    };
   };
 
   const handleSelectNav = (tab: AppTab) => {

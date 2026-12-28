@@ -194,7 +194,7 @@ interface AdminDashboardViewProps {
   onDeleteAdmin: (email: string) => Promise<AdminMutationResult>;
   onSeedInitialData: () => Promise<AdminMutationResult>;
   onReplaceDatabase: (next: AppDatabase) => void;
-  onResetDemo: () => void;
+  onResetDemo: () => Promise<AdminMutationResult & { note?: string }>;
   notifications?: AppNotification[];
   onMarkNotificationRead?: (id: string) => void;
   onMarkAllNotificationsRead?: (ids: string[]) => void;
@@ -259,6 +259,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [notifsPage, setNotifsPage] = useState(1);
   const [notifsExpanded, setNotifsExpanded] = useState(true);
   const [resetOpen, setResetOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [vehicleToDelete, setVehicleToDelete] = useState<Vehicle | null>(null);
   const [dataMessage, setDataMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [seeding, setSeeding] = useState(false);
@@ -348,6 +349,39 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       );
     } finally {
       setSeeding(false);
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    setResetOpen(false);
+    setResetting(true);
+    setDataMessage(null);
+    try {
+      const res = await onResetDemo();
+      if (res.ok) {
+        setSearchQuery('');
+        setTypeFilter('all');
+        setStatusFilter('all');
+        setBookingsPage(1);
+        setAdminsPage(1);
+        setNotifsPage(1);
+        setFocusTripId(null);
+        setDataMessage({
+          kind: 'ok',
+          text:
+            res.note ??
+            (lang === 'my'
+              ? 'Demo ဒေတာကို ပြန်လည်စတင်ပြီးပါပြီ။'
+              : 'Demo data has been reset successfully.'),
+        });
+      } else {
+        setDataMessage({
+          kind: 'err',
+          text: res.error ?? (lang === 'my' ? 'ပြန်လည်စတင်မရပါ။' : 'Reset failed.'),
+        });
+      }
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -1764,11 +1798,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
             <button
               type="button"
+              disabled={resetting}
               onClick={() => setResetOpen(true)}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-900/50 border border-red-200 dark:border-red-800/70 px-4 py-2 text-sm font-bold text-red-700 dark:text-red-300 cursor-pointer interactive-press"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-900/50 border border-red-200 dark:border-red-800/70 px-4 py-2 text-sm font-bold text-red-700 dark:text-red-300 cursor-pointer interactive-press disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <RotateCcw className="h-4 w-4" />
-              {t.admin.resetDemoBtn}
+              {resetting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RotateCcw className="h-4 w-4" />
+              )}
+              {resetting
+                ? lang === 'my'
+                  ? 'ပြန်လည်စတင်နေသည်...'
+                  : 'Resetting...'
+                : t.admin.resetDemoBtn}
             </button>
           </div>
 
@@ -1845,10 +1888,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         confirmLabel={t.common.confirm}
         cancelLabel={t.common.cancel}
         onCancel={() => setResetOpen(false)}
-        onConfirm={() => {
-          setResetOpen(false);
-          onResetDemo();
-        }}
+        onConfirm={() => void handleConfirmReset()}
       />
 
       <ConfirmModal
