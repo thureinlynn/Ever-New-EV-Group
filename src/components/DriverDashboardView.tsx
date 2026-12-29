@@ -12,17 +12,12 @@ import {
   ClipboardList,
   Clock,
   Globe,
-  Loader2,
-  LocateFixed,
   LogOut,
   MapPin,
   Moon,
   Navigation,
-  Pause,
   PhoneCall,
-  Play,
   Radio,
-  RefreshCw,
   ShieldAlert,
   Sun,
   UserRound,
@@ -49,11 +44,6 @@ import {
   getSeatLayout,
 } from '../utils/availability';
 import {
-  type ActiveDispatchStep,
-  DISPATCH_TASK_STEPS,
-  formatGpsUpdatedLabel,
-  formatSpeedKmh,
-  getDispatchTaskProgress,
   isBookingAssignedToDriver,
   normalizeBookingDispatchStatus,
   resolveBookingRouteGeo,
@@ -195,15 +185,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
   const [paymentFilter, setPaymentFilter] = useState<PaymentHistoryFilter>('all');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [gpsActive, setGpsActive] = useState(false);
-  const [gpsPaused, setGpsPaused] = useState(false);
-  const [gpsUpdating, setGpsUpdating] = useState(false);
-  const [gpsRetryNonce, setGpsRetryNonce] = useState(0);
   const [gpsError, setGpsError] = useState<string | null>(null);
-  const [barFeedback, setBarFeedback] = useState<{
-    kind: 'gps' | 'task';
-    text: string;
-  } | null>(null);
-  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectedMapBookingId, setSelectedMapBookingId] = useState<string | null>(
@@ -213,7 +195,6 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
   const lastSentRef = useRef<{ lat: number; lng: number; timestampMs: number } | null>(
     null
   );
-  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevUnreadCountRef = useRef<number>(0);
 
   const vehicleMap = useMemo(
@@ -366,35 +347,10 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
     prevUnreadCountRef.current = unreadNotifs.length;
   }, [unreadNotifs, soundEnabled, lang]);
 
-  useEffect(() => {
-    if (!liveLocation) return;
-    setNowTickMs(Date.now());
-    const id = setInterval(() => setNowTickMs(Date.now()), 15000);
-    return () => clearInterval(id);
-  }, [liveLocation]);
-
-  useEffect(() => {
-    return () => {
-      if (feedbackTimerRef.current) {
-        clearTimeout(feedbackTimerRef.current);
-      }
-    };
-  }, []);
-
-  const showBarFeedback = (kind: 'gps' | 'task', text: string) => {
-    if (feedbackTimerRef.current) {
-      clearTimeout(feedbackTimerRef.current);
-    }
-    setBarFeedback({ kind, text });
-    feedbackTimerRef.current = setTimeout(() => {
-      setBarFeedback(null);
-    }, 4000);
-  };
-
   // Throttled live geolocation streaming while Driver UI has an active en_route_pickup / picked_up trip & page visible
   useEffect(() => {
     const activeDispatch = activeTripBookings[0];
-    if (!activeDispatch || gpsPaused) {
+    if (!activeDispatch) {
       setGpsActive(false);
       return;
     }
@@ -483,8 +439,6 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
   }, [
     activeTripBookings[0]?.id,
     activeTripBookings[0]?.dispatchStatus,
-    gpsPaused,
-    gpsRetryNonce,
     currentUser.uid,
     currentUser.email,
     currentUser.displayName,
@@ -494,104 +448,9 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
     lang,
   ]);
 
-  const handleManualGpsUpdate = () => {
-    if (gpsUpdating) return;
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsError(
-        lang === 'my'
-          ? 'ဤစက်တွင် GPS Geolocation မရရှိနိုင်ပါ။'
-          : 'GPS geolocation is not available on this device.'
-      );
-      return;
-    }
-    const targetBooking =
-      unfinishedBookings.find((b) => b.id === selectedMapBookingId) ??
-      primaryActiveTrip ??
-      null;
-    const targetVehicle = targetBooking
-      ? vehicleMap.get(targetBooking.vehicleId)
-      : assignedVehicle;
-
-    setGpsUpdating(true);
-    setGpsError(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const nowMs = Date.now();
-        const { latitude, longitude, heading, speed } = pos.coords;
-        lastSentRef.current = {
-          lat: latitude,
-          lng: longitude,
-          timestampMs: nowMs,
-        };
-        void onPublishLocation({
-          driverId: currentUser.uid,
-          driverEmail: currentUser.email.toLowerCase(),
-          driverName: driverProfile?.fullName ?? currentUser.displayName,
-          vehicleId: targetVehicle?.id ?? targetBooking?.vehicleId,
-          plateNumber: targetVehicle?.plateNumber,
-          bookingId: targetBooking?.id,
-          dispatchStatus: targetBooking
-            ? normalizeBookingDispatchStatus(targetBooking)
-            : undefined,
-          lat: latitude,
-          lng: longitude,
-          heading: heading ?? null,
-          speed: speed ?? null,
-          updatedAt: new Date(nowMs).toISOString(),
-        })
-          .then(() => {
-            setNowTickMs(nowMs);
-            showBarFeedback(
-              'gps',
-              lang === 'my'
-                ? `GPS တည်နေရာ ပေးပို့ပြီး (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
-                : `GPS synced (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
-            );
-          })
-          .catch((err) => {
-            setGpsError(
-              err instanceof Error
-                ? err.message
-                : lang === 'my'
-                  ? 'GPS တည်နေရာ သိမ်းဆည်းမရပါ။'
-                  : 'Failed to publish GPS update.'
-            );
-          })
-          .finally(() => {
-            setGpsUpdating(false);
-          });
-      },
-      (err) => {
-        setGpsUpdating(false);
-        setGpsError(
-          err.message ||
-            (lang === 'my'
-              ? 'GPS တည်နေရာ ရယူရန် Location Permission ခွင့်ပြုပေးပါ။'
-              : 'Location permission required to update GPS.')
-        );
-      },
-      {
-        enableHighAccuracy: true,
-        maximumAge: 0,
-        timeout: 10000,
-      }
-    );
-  };
-
-  const handleToggleGpsStream = () => {
-    if (gpsError) {
-      setGpsError(null);
-      setGpsPaused(false);
-      setGpsRetryNonce((n) => n + 1);
-      handleManualGpsUpdate();
-      return;
-    }
-    setGpsPaused((prev) => !prev);
-  };
-
   const handleDispatchAction = async (
     booking: Booking,
-    nextStatus: ActiveDispatchStep
+    nextStatus: Extract<DispatchStatus, 'en_route_pickup' | 'picked_up' | 'completed'>
   ) => {
     setBusyBookingId(booking.id);
     setActionError(null);
@@ -599,21 +458,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
       const res = await onTransitionDispatch(booking, nextStatus);
       if (!res.ok) {
         setActionError(res.error ?? 'Could not update dispatch status.');
-        return;
       }
-      const stepLabel =
-        nextStatus === 'en_route_pickup'
-          ? lang === 'my'
-            ? 'သွားကြိုနေကြောင်း အတည်ပြုပြီး'
-            : 'En route to pickup'
-          : nextStatus === 'picked_up'
-            ? lang === 'my'
-              ? 'ခရီးသည် ကြိုပြီးကြောင်း မှတ်တမ်းတင်ပြီး'
-              : 'Passenger picked up'
-            : lang === 'my'
-              ? 'ခရီးစဉ် ပြီးဆုံးကြောင်း မှတ်တမ်းတင်ပြီး'
-              : 'Task completed';
-      showBarFeedback('task', `${booking.referenceCode} · ${stepLabel}`);
     } finally {
       setBusyBookingId(null);
     }
@@ -987,404 +832,39 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                 </div>
               )}
 
-                {/* Interactive GPS Update & Active Task Progress Bar (shown on Active page) */}
-                {ordersPageTab === 'active' && (() => {
-                  const taskBooking = mapBooking;
-                  const taskProgress = taskBooking
-                    ? getDispatchTaskProgress(taskBooking)
-                    : null;
-                  const taskBusy = taskBooking
-                    ? busyBookingId === taskBooking.id
-                    : false;
-                  const gpsAgeLabel = formatGpsUpdatedLabel(
-                    liveLocation?.updatedAt,
-                    nowTickMs,
-                    lang
-                  );
-                  const speedKmh = formatSpeedKmh(liveLocation?.speed);
-                  const activeIndex = taskBooking
-                    ? unfinishedBookings.findIndex((b) => b.id === taskBooking.id)
-                    : -1;
-                  const hasActiveTripStream = activeTripBookings.length > 0;
-
-                  const stepMeta: Record<
-                    ActiveDispatchStep,
-                    { en: string; my: string; ctaEn: string; ctaMy: string }
-                  > = {
-                    en_route_pickup: {
-                      en: 'Accept',
-                      my: 'သွားကြို',
-                      ctaEn: 'Accept · En Route',
-                      ctaMy: 'Accept · သွားကြိုမည်',
-                    },
-                    picked_up: {
-                      en: 'Pick Up',
-                      my: 'ကြိုပြီး',
-                      ctaEn: 'Pick Up Passenger',
-                      ctaMy: 'ခရီးသည် ကြိုပြီး',
-                    },
-                    completed: {
-                      en: 'Complete',
-                      my: 'ပြီးဆုံး',
-                      ctaEn: 'Complete Task',
-                      ctaMy: 'ခရီးစဉ် ပြီးဆုံး',
-                    },
-                  };
-
-                  return (
-                    <div
-                      data-testid="driver-gps-task-bar"
-                      className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-3.5 sm:px-4 py-3 space-y-3 text-xs shadow-2xs"
-                    >
-                      {/* Row 1: Interactive GPS Telemetry & Sync Controls */}
-                      <div className="flex flex-wrap items-center justify-between gap-2.5">
-                        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                          <span
-                            className={`mt-0.5 sm:mt-0 h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${
-                              gpsUpdating
-                                ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300'
-                                : gpsActive
-                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300'
-                                  : gpsPaused
-                                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {gpsUpdating ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <Radio
-                                className={`h-4 w-4 ${gpsActive ? 'animate-pulse' : ''}`}
-                              />
-                            )}
-                          </span>
-
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-extrabold text-[#1E2538] dark:text-white">
-                                {gpsUpdating
-                                  ? lang === 'my'
-                                    ? 'GPS တည်နေရာ ရယူနေသည်...'
-                                    : 'Updating GPS location...'
-                                  : gpsActive
-                                    ? lang === 'my'
-                                      ? 'Live GPS တည်နေရာ ပေးပို့နေသည်'
-                                      : 'Live GPS Tracking Active'
-                                    : gpsPaused && hasActiveTripStream
-                                      ? lang === 'my'
-                                        ? 'Live GPS ခေတ္တရပ်ထားသည်'
-                                        : 'Live GPS Paused'
-                                      : lang === 'my'
-                                        ? 'GPS တည်နေရာ အသင့်ရှိ'
-                                        : 'GPS Standby · Ready'}
-                              </span>
-                              {gpsAgeLabel && (
-                                <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
-                                  {gpsAgeLabel}
-                                </span>
-                              )}
-                              {speedKmh !== null && (
-                                <span className="rounded-md bg-sky-50 dark:bg-sky-950/50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300 tabular-nums">
-                                  {speedKmh} km/h
-                                </span>
-                              )}
-                            </div>
-
-                            {liveLocation ? (
-                              <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate mt-0.5">
-                                {liveLocation.lat.toFixed(4)}, {liveLocation.lng.toFixed(4)}
-                                {liveLocation.plateNumber ? ` · ${liveLocation.plateNumber}` : ''}
-                              </p>
-                            ) : (
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                {lang === 'my'
-                                  ? 'Accept နှိပ်ပါက Auto GPS ပွင့်မည် (သို့) Update GPS ဖြင့် ချက်ချင်းပို့နိုင်သည်'
-                                  : 'Auto-streams on Accept, or tap Update GPS anytime'}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            data-testid="driver-gps-update-btn"
-                            disabled={gpsUpdating}
-                            onClick={handleManualGpsUpdate}
-                            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#1E2538] hover:bg-slate-800 dark:bg-[#FFCE00] dark:hover:bg-[#FFD93B] disabled:opacity-60 px-3 text-[11px] font-extrabold text-[#FFCE00] dark:text-[#1E2538] cursor-pointer interactive-press whitespace-nowrap"
-                          >
-                            {gpsUpdating ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <LocateFixed className="h-3.5 w-3.5" />
-                            )}
-                            <span>{lang === 'my' ? 'GPS အသစ်တင်' : 'Update GPS'}</span>
-                          </button>
-
-                          {(hasActiveTripStream || gpsError) && (
-                            <button
-                              type="button"
-                              data-testid="driver-gps-toggle-btn"
-                              onClick={handleToggleGpsStream}
-                              aria-label={
-                                gpsError
-                                  ? lang === 'my'
-                                    ? 'GPS ပြန်စမ်းမည်'
-                                    : 'Retry GPS'
-                                  : gpsPaused
-                                    ? lang === 'my'
-                                      ? 'Live GPS ပြန်ဖွင့်မည်'
-                                      : 'Resume Live GPS'
-                                    : lang === 'my'
-                                      ? 'Live GPS ခေတ္တရပ်မည်'
-                                      : 'Pause Live GPS'
-                              }
-                              className={`min-h-[36px] inline-flex items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold cursor-pointer interactive-press whitespace-nowrap ${
-                                gpsError
-                                  ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200'
-                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
-                              }`}
-                            >
-                              {gpsError ? (
-                                <>
-                                  <RefreshCw className="h-3.5 w-3.5" />
-                                  <span>{lang === 'my' ? 'ပြန်စမ်း' : 'Retry'}</span>
-                                </>
-                              ) : gpsPaused ? (
-                                <>
-                                  <Play className="h-3.5 w-3.5" />
-                                  <span>{lang === 'my' ? 'ပြန်ဖွင့်' : 'Resume'}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Pause className="h-3.5 w-3.5" />
-                                  <span>{lang === 'my' ? 'ခေတ္တရပ်' : 'Pause'}</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {gpsError && (
-                        <div
-                          role="status"
-                          className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/70 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2"
-                        >
-                          <span>{gpsError}</span>
-                        </div>
-                      )}
-
-                      {barFeedback && (
-                        <div
-                          role="status"
-                          data-testid="driver-gps-task-feedback"
-                          className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/70 px-3 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                          <span>{barFeedback.text}</span>
-                        </div>
-                      )}
-
-                      {/* Row 2: Interactive Complete Task Progress Bar */}
-                      {taskBooking && taskProgress && (
-                        <div
-                          data-testid="driver-complete-task-bar"
-                          className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2.5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              {unfinishedBookings.length > 1 && activeIndex >= 0 && (
-                                <div className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5">
-                                  <button
-                                    type="button"
-                                    aria-label={
-                                      lang === 'my' ? 'ရှေ့ခရီးစဉ်' : 'Previous active task'
-                                    }
-                                    onClick={() => {
-                                      const prevIdx =
-                                        (activeIndex - 1 + unfinishedBookings.length) %
-                                        unfinishedBookings.length;
-                                      setSelectedMapBookingId(unfinishedBookings[prevIdx].id);
-                                    }}
-                                    className="h-6 w-6 rounded-md flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
-                                  >
-                                    <ChevronLeft className="h-3.5 w-3.5" />
-                                  </button>
-                                  <span className="px-1 text-[10px] font-extrabold text-slate-500 dark:text-slate-400 tabular-nums">
-                                    {activeIndex + 1}/{unfinishedBookings.length}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    aria-label={
-                                      lang === 'my' ? 'နောက်ခရီးစဉ်' : 'Next active task'
-                                    }
-                                    onClick={() => {
-                                      const nextIdx =
-                                        (activeIndex + 1) % unfinishedBookings.length;
-                                      setSelectedMapBookingId(unfinishedBookings[nextIdx].id);
-                                    }}
-                                    className="h-6 w-6 rounded-md flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
-                                  >
-                                    <ChevronRight className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const card = document.querySelector(
-                                    `[data-testid="driver-order-${taskBooking.referenceCode}"]`
-                                  );
-                                  card?.scrollIntoView({
-                                    behavior: 'smooth',
-                                    block: 'center',
-                                  });
-                                }}
-                                className="inline-flex items-center gap-1.5 min-w-0 rounded-lg bg-[#FFF6CC] dark:bg-[#FFCE00]/15 hover:bg-[#FFCE00]/50 px-2 py-1 text-left cursor-pointer transition-colors"
-                                title={
-                                  lang === 'my'
-                                    ? 'ခရီးစဉ်ကတ်သို့ ဆင်းကြည့်မည်'
-                                    : 'Jump to order card'
-                                }
-                              >
-                                <span className="font-mono text-[11px] font-extrabold text-red-600 dark:text-[#FFCE00] shrink-0">
-                                  {taskBooking.referenceCode}
-                                </span>
-                                <span className="text-[11px] font-bold text-[#1E2538] dark:text-slate-200 truncate">
-                                  {getRouteLabel(taskBooking.route, lang)}
-                                </span>
-                              </button>
-                            </div>
-
-                            <span className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300 tabular-nums">
-                              {lang === 'my'
-                                ? `အဆင့် ${taskProgress.completedSteps}/${taskProgress.totalSteps}`
-                                : `Task ${taskProgress.completedSteps}/${taskProgress.totalSteps}`}{' '}
-                              · {taskProgress.percent}%
-                            </span>
-                          </div>
-
-                          {/* Progress Fill Track */}
-                          <div
-                            role="progressbar"
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={taskProgress.percent}
-                            aria-label={
-                              lang === 'my'
-                                ? 'ခရီးစဉ် ပြီးမြောက်မှု အခြေအနေ'
-                                : 'Active trip task progress'
-                            }
-                            className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"
-                          >
-                            <div
-                              className={`h-full rounded-full transition-all duration-300 ${
-                                taskProgress.completedSteps === 2
-                                  ? 'bg-emerald-500'
-                                  : taskProgress.completedSteps === 1
-                                    ? 'bg-sky-500'
-                                    : 'bg-[#FFCE00]'
-                              }`}
-                              style={{ width: `${Math.max(8, taskProgress.percent)}%` }}
-                            />
-                          </div>
-
-                          {/* Interactive 3-Step Task Checkpoints + Quick Complete CTA */}
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {DISPATCH_TASK_STEPS.map((step, idx) => {
-                                const done = taskProgress.completedSteps > idx;
-                                const isNext = taskProgress.nextStep === step;
-                                const meta = stepMeta[step];
-                                const label = lang === 'my' ? meta.my : meta.en;
-
-                                if (done) {
-                                  return (
-                                    <span
-                                      key={step}
-                                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300"
-                                    >
-                                      <CheckCircle2 className="h-3.5 w-3.5" />
-                                      <span>{label}</span>
-                                    </span>
-                                  );
-                                }
-
-                                return (
-                                  <button
-                                    key={step}
-                                    type="button"
-                                    disabled={!isNext || taskBusy}
-                                    data-testid={`driver-taskbar-step-${step}`}
-                                    onClick={() => {
-                                      if (isNext) {
-                                        void handleDispatchAction(taskBooking, step);
-                                      }
-                                    }}
-                                    className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition-colors ${
-                                      isNext
-                                        ? step === 'en_route_pickup'
-                                          ? 'bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] cursor-pointer interactive-press shadow-2xs'
-                                          : step === 'picked_up'
-                                            ? 'bg-sky-600 hover:bg-sky-700 text-white cursor-pointer interactive-press shadow-2xs'
-                                            : 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer interactive-press shadow-2xs'
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-75'
-                                    }`}
-                                  >
-                                    <span className="h-4 w-4 rounded-full bg-black/10 dark:bg-white/10 inline-flex items-center justify-center text-[10px] font-extrabold tabular-nums">
-                                      {idx + 1}
-                                    </span>
-                                    <span>{label}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-
-                            {taskProgress.nextStep && (
-                              <button
-                                type="button"
-                                disabled={taskBusy}
-                                data-testid="driver-taskbar-next-btn"
-                                onClick={() => {
-                                  if (taskProgress.nextStep) {
-                                    void handleDispatchAction(
-                                      taskBooking,
-                                      taskProgress.nextStep
-                                    );
-                                  }
-                                }}
-                                className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3.5 text-[11px] font-extrabold shadow-xs cursor-pointer interactive-press disabled:opacity-60 whitespace-nowrap ${
-                                  taskProgress.nextStep === 'completed'
-                                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                    : taskProgress.nextStep === 'picked_up'
-                                      ? 'bg-sky-600 hover:bg-sky-700 text-white'
-                                      : 'bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538]'
-                                }`}
-                              >
-                                {taskBusy ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : taskProgress.nextStep === 'completed' ? (
-                                  <BadgeCheck className="h-3.5 w-3.5" />
-                                ) : taskProgress.nextStep === 'picked_up' ? (
-                                  <UserRound className="h-3.5 w-3.5" />
-                                ) : (
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                )}
-                                <span>
-                                  {lang === 'my'
-                                    ? stepMeta[taskProgress.nextStep].ctaMy
-                                    : stepMeta[taskProgress.nextStep].ctaEn}
-                                </span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      )}
+                {/* GPS Stream Status Bar (shown on Active page) */}
+                {ordersPageTab === 'active' && (
+                  <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <Radio
+                        className={`h-4 w-4 ${
+                          gpsActive
+                            ? 'text-emerald-500 animate-pulse'
+                            : 'text-slate-400'
+                        }`}
+                      />
+                      <span className="font-bold text-[#1E2538] dark:text-white">
+                        {gpsActive
+                          ? lang === 'my'
+                            ? 'Live GPS တည်နေရာ ပေးပို့နေသည်'
+                            : 'Live GPS Tracking Active'
+                          : lang === 'my'
+                            ? 'ခရီးစဉ် Accept နှိပ်ပြီးပါက Live GPS အလိုအလျောက် ပွင့်ပါမည်'
+                            : 'Live GPS activates automatically during active pickup/trip'}
+                      </span>
                     </div>
-                  );
-                })()}
+                    {liveLocation && (
+                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        {liveLocation.lat.toFixed(4)}, {liveLocation.lng.toFixed(4)}
+                      </span>
+                    )}
+                    {gpsError && (
+                      <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                        {gpsError}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {(ordersPageTab === 'active'
                   ? unfinishedBookings.length === 0

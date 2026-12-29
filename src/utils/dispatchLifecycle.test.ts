@@ -5,9 +5,6 @@ import {
   applyDispatchTransition,
   buildDriverOperationsSummary,
   canTransitionDispatchStatus,
-  formatGpsUpdatedLabel,
-  formatSpeedKmh,
-  getDispatchTaskProgress,
   interpolateCoordinates,
   isBookingAssignedToDriver,
   mapDispatchStatusToNotificationKind,
@@ -202,62 +199,3 @@ test('GPS update throttling, coordinate interpolation, and operations live summa
   assert.equal(ops[0].dispatchStatus, 'en_route_pickup');
   assert.equal(ops[0].location?.lat, 18.95);
 });
-
-test('dispatch task progress bar and GPS telemetry formatters', () => {
-  const assignedProg = getDispatchTaskProgress(baseBooking);
-  assert.equal(assignedProg.completedSteps, 0);
-  assert.equal(assignedProg.percent, 0);
-  assert.equal(assignedProg.nextStep, 'en_route_pickup');
-
-  const enRouteProg = getDispatchTaskProgress({
-    ...baseBooking,
-    dispatchStatus: 'en_route_pickup',
-  });
-  assert.equal(enRouteProg.completedSteps, 1);
-  assert.equal(enRouteProg.percent, 33);
-  assert.equal(enRouteProg.nextStep, 'picked_up');
-
-  const pickedUpProg = getDispatchTaskProgress({
-    ...baseBooking,
-    status: 'Picked Up',
-    dispatchStatus: 'picked_up',
-  });
-  assert.equal(pickedUpProg.completedSteps, 2);
-  assert.equal(pickedUpProg.percent, 67);
-  assert.equal(pickedUpProg.nextStep, 'completed');
-
-  const completedProg = getDispatchTaskProgress({
-    ...baseBooking,
-    status: 'Completed',
-    dispatchStatus: 'completed',
-  });
-  assert.equal(completedProg.completedSteps, 3);
-  assert.equal(completedProg.percent, 100);
-  assert.equal(completedProg.nextStep, null);
-
-  const pendingProg = getDispatchTaskProgress({
-    ...baseBooking,
-    status: 'Pending',
-    dispatchStatus: 'unassigned',
-  });
-  assert.equal(pendingProg.nextStep, null);
-
-  assert.equal(formatSpeedKmh(12.5), 45);
-  assert.equal(formatSpeedKmh(null), null);
-  assert.equal(formatSpeedKmh(-1), null);
-
-  const now = Date.parse('2026-12-27T08:15:00.000Z');
-  assert.equal(
-    formatGpsUpdatedLabel('2026-12-27T08:14:40.000Z', now, 'en'),
-    'Just now'
-  );
-  assert.equal(
-    formatGpsUpdatedLabel('2026-12-27T08:12:00.000Z', now, 'en'),
-    '3m ago'
-  );
-  assert.equal(
-    formatGpsUpdatedLabel('2026-12-27T08:12:00.000Z', now, 'my'),
-    '3 မိနစ်အကြာ'
-  );
-});
-
