@@ -470,7 +470,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
 
   const mapBooking =
     ordersPageTab === 'finished'
-      ? finishedBookings.find((b) => b.id === selectedMapBookingId) ?? null
+      ? null
       : unfinishedBookings.find((b) => b.id === selectedMapBookingId) ??
         primaryActiveTrip;
   const mapGeo = mapBooking ? resolveBookingRouteGeo(mapBooking) : null;
@@ -936,7 +936,8 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                       const ds = normalizeBookingDispatchStatus(booking);
                       const badge = DISPATCH_BADGE[ds];
                       const isBusy = busyBookingId === booking.id;
-                      const passengerTel = formatTelHref(booking.passengerPhone);
+                      const isFinished = ds === 'completed' || booking.status === 'Completed';
+                      const passengerTel = isFinished ? null : formatTelHref(booking.passengerPhone);
                       const seatCodes =
                         booking.type === 'charter'
                           ? t.ticket.wholeCar
@@ -1003,7 +1004,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                                   {booking.passengerName}
                                 </span>
                               </div>
-                              {passengerTel && (
+                              {!isFinished && passengerTel && (
                                 <a
                                   href={passengerTel}
                                   className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 text-xs font-extrabold text-white interactive-press"
@@ -1061,69 +1062,71 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                             )}
                           </div>
 
-                          {/* Action Buttons (>= 46px tall mobile touch targets) */}
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedMapBookingId(booking.id);
-                                window.scrollTo({ top: 0, behavior: 'smooth' });
-                              }}
-                              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-3.5 text-xs font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer"
-                            >
-                              <Navigation className="h-3.5 w-3.5" />
-                              {lang === 'my' ? 'မြေပုံကြည့်' : 'Show Route Map'}
-                            </button>
-
-                            {(ds === 'assigned' || ds === 'unassigned') && (
+                          {/* Action Buttons (>= 46px tall mobile touch targets) — hidden for finished trips */}
+                          {!isFinished && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                               <button
                                 type="button"
-                                disabled={isBusy}
-                                data-testid={`driver-accept-${booking.referenceCode}`}
-                                onClick={() =>
-                                  void handleDispatchAction(booking, 'en_route_pickup')
-                                }
-                                className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-60 px-5 text-sm font-extrabold text-[#1E2538] shadow-xs cursor-pointer interactive-press"
+                                onClick={() => {
+                                  setSelectedMapBookingId(booking.id);
+                                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                                }}
+                                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-3.5 text-xs font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer"
                               >
-                                <CheckCircle2 className="h-4 w-4" />
-                                {lang === 'my'
-                                  ? 'Accept · သွားကြိုမည်'
-                                  : 'Accept · Going to Pick Up'}
+                                <Navigation className="h-3.5 w-3.5" />
+                                {lang === 'my' ? 'မြေပုံကြည့်' : 'Show Route Map'}
                               </button>
-                            )}
 
-                            {ds === 'en_route_pickup' && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                data-testid={`driver-pickup-${booking.referenceCode}`}
-                                onClick={() =>
-                                  void handleDispatchAction(booking, 'picked_up')
-                                }
-                                className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 px-5 text-sm font-extrabold text-white shadow-xs cursor-pointer interactive-press"
-                              >
-                                <UserRound className="h-4 w-4" />
-                                {lang === 'my'
-                                  ? 'Pick Up · ခရီးသည်ကြိုပြီး'
-                                  : 'Pick Up Passenger'}
-                              </button>
-                            )}
+                              {(ds === 'assigned' || ds === 'unassigned') && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  data-testid={`driver-accept-${booking.referenceCode}`}
+                                  onClick={() =>
+                                    void handleDispatchAction(booking, 'en_route_pickup')
+                                  }
+                                  className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-60 px-5 text-sm font-extrabold text-[#1E2538] shadow-xs cursor-pointer interactive-press"
+                                >
+                                  <CheckCircle2 className="h-4 w-4" />
+                                  {lang === 'my'
+                                    ? 'Accept · သွားကြိုမည်'
+                                    : 'Accept · Going to Pick Up'}
+                                </button>
+                              )}
 
-                            {ds === 'picked_up' && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                data-testid={`driver-finish-${booking.referenceCode}`}
-                                onClick={() =>
-                                  void handleDispatchAction(booking, 'completed')
-                                }
-                                className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-5 text-sm font-extrabold text-white shadow-xs cursor-pointer interactive-press"
-                              >
-                                <BadgeCheck className="h-4 w-4" />
-                                {lang === 'my' ? 'Finish · ခရီးစဉ်ပြီးဆုံး' : 'Finish Trip'}
-                              </button>
-                            )}
-                          </div>
+                              {ds === 'en_route_pickup' && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  data-testid={`driver-pickup-${booking.referenceCode}`}
+                                  onClick={() =>
+                                    void handleDispatchAction(booking, 'picked_up')
+                                  }
+                                  className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 px-5 text-sm font-extrabold text-white shadow-xs cursor-pointer interactive-press"
+                                >
+                                  <UserRound className="h-4 w-4" />
+                                  {lang === 'my'
+                                    ? 'Pick Up · ခရီးသည်ကြိုပြီး'
+                                    : 'Pick Up Passenger'}
+                                </button>
+                              )}
+
+                              {ds === 'picked_up' && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  data-testid={`driver-finish-${booking.referenceCode}`}
+                                  onClick={() =>
+                                    void handleDispatchAction(booking, 'completed')
+                                  }
+                                  className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-5 text-sm font-extrabold text-white shadow-xs cursor-pointer interactive-press"
+                                >
+                                  <BadgeCheck className="h-4 w-4" />
+                                  {lang === 'my' ? 'Finish · ခရီးစဉ်ပြီးဆုံး' : 'Finish Trip'}
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </article>
                       );
                     })}
