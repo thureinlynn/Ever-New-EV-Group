@@ -194,42 +194,38 @@ export default defineConfig(({command, mode}) => {
           fs.writeFileSync(path.resolve(distDir, 'version.json'), payload, 'utf-8');
         },
       },
-      // Inject subdomain-safe canonical/OG/Twitter tags and emit robots.txt/sitemap.xml when VITE_APP_URL is set.
+      // Inject subdomain-safe canonical/OG/Twitter tags and emit robots.txt/sitemap.xml (defaulting to evernew.astronerd.me).
       {
         name: 'emit-subdomain-seo-files',
-        transformIndexHtml() {
-          if (!publicOrigin) return [];
-          const homeUrl = `${publicOrigin}/`;
-          const ogImageUrl = `${publicOrigin}/pwa-512x512.png`;
-          return [
-            {tag: 'link', attrs: {rel: 'canonical', href: homeUrl}, injectTo: 'head'},
-            {tag: 'meta', attrs: {property: 'og:url', content: homeUrl}, injectTo: 'head'},
-            {tag: 'meta', attrs: {property: 'og:image', content: ogImageUrl}, injectTo: 'head'},
-            {tag: 'meta', attrs: {name: 'twitter:image', content: ogImageUrl}, injectTo: 'head'},
-          ];
+        transformIndexHtml(html) {
+          const effectiveOrigin = publicOrigin || 'https://evernew.astronerd.me';
+          if (effectiveOrigin === 'https://evernew.astronerd.me') return html;
+          return html.replaceAll('https://evernew.astronerd.me', effectiveOrigin);
         },
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) return;
           const distDir = path.resolve(import.meta.dirname, 'dist');
           if (!fs.existsSync(distDir)) return;
-          const robotsLines = ['User-agent: *', 'Allow: /'];
-          if (publicOrigin) {
-            const sitemapUrl = `${publicOrigin}/sitemap.xml`;
-            robotsLines.push(`Sitemap: ${sitemapUrl}`);
-            const sitemapXml = [
-              '<?xml version="1.0" encoding="UTF-8"?>',
-              '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-              '  <url>',
-              `    <loc>${publicOrigin}/</loc>`,
-              '    <changefreq>daily</changefreq>',
-              '    <priority>1.0</priority>',
-              '  </url>',
-              '</urlset>',
-              '',
-            ].join('\n');
-            fs.writeFileSync(path.resolve(distDir, 'sitemap.xml'), sitemapXml, 'utf-8');
-          }
+          const effectiveOrigin = publicOrigin || 'https://evernew.astronerd.me';
+          const sitemapUrl = `${effectiveOrigin}/sitemap.xml`;
+          const robotsLines = [
+            'User-agent: *',
+            'Allow: /',
+            `Sitemap: ${sitemapUrl}`,
+          ];
+          const sitemapXml = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+            '  <url>',
+            `    <loc>${effectiveOrigin}/</loc>`,
+            '    <changefreq>daily</changefreq>',
+            '    <priority>1.0</priority>',
+            '  </url>',
+            '</urlset>',
+            '',
+          ].join('\n');
+          fs.writeFileSync(path.resolve(distDir, 'sitemap.xml'), sitemapXml, 'utf-8');
           fs.writeFileSync(
             path.resolve(distDir, 'robots.txt'),
             `${robotsLines.join('\n')}\n`,

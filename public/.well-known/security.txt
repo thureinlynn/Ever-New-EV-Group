@@ -1,0 +1,6 @@
+# Ever New EV Group Vulnerability Disclosure Policy (RFC 9116)
+# Replace placeholder contact info below before publishing if needed.
+Contact: mailto:security@evernew.astronerd.me
+Expires: 2027-12-15T23:59:59.000Z
+Preferred-Languages: en, my
+Canonical: https://evernew.astronerd.me/.well-known/security.txt
