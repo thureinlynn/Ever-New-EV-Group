@@ -352,3 +352,91 @@ export function buildDriverOperationsSummary(params: {
       };
     });
 }
+
+export type ActiveDispatchStep = Extract<
+  DispatchStatus,
+  'en_route_pickup' | 'picked_up' | 'completed'
+>;
+
+export const DISPATCH_TASK_STEPS: readonly ActiveDispatchStep[] = [
+  'en_route_pickup',
+  'picked_up',
+  'completed',
+] as const;
+
+export interface DispatchTaskProgress {
+  currentStatus: DispatchStatus;
+  completedSteps: number;
+  totalSteps: number;
+  percent: number;
+  nextStep: ActiveDispatchStep | null;
+}
+
+export function getDispatchTaskProgress(booking: Booking): DispatchTaskProgress {
+  const currentStatus = normalizeBookingDispatchStatus(booking);
+  let completedSteps = 0;
+  let candidateNext: ActiveDispatchStep | null = 'en_route_pickup';
+
+  if (currentStatus === 'en_route_pickup') {
+    completedSteps = 1;
+    candidateNext = 'picked_up';
+  } else if (currentStatus === 'picked_up') {
+    completedSteps = 2;
+    candidateNext = 'completed';
+  } else if (currentStatus === 'completed') {
+    completedSteps = 3;
+    candidateNext = null;
+  }
+
+  const nextStep =
+    candidateNext && canTransitionDispatchStatus(booking, candidateNext).ok
+      ? candidateNext
+      : null;
+
+  const percent =
+    completedSteps === 0
+      ? 0
+      : completedSteps === 1
+        ? 33
+        : completedSteps === 2
+          ? 67
+          : 100;
+
+  return {
+    currentStatus,
+    completedSteps,
+    totalSteps: DISPATCH_TASK_STEPS.length,
+    percent,
+    nextStep,
+  };
+}
+
+export function formatSpeedKmh(speedMps: number | null | undefined): number | null {
+  if (typeof speedMps !== 'number' || !Number.isFinite(speedMps) || speedMps < 0) {
+    return null;
+  }
+  return Math.round(speedMps * 3.6);
+}
+
+export function formatGpsUpdatedLabel(
+  updatedAtIso: string | undefined,
+  nowMs: number,
+  lang: 'my' | 'en'
+): string | null {
+  if (!updatedAtIso) return null;
+  const parsed = Date.parse(updatedAtIso);
+  if (!Number.isFinite(parsed)) return null;
+  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
+  if (diffSec < 45) {
+    return lang === 'my' ? 'ယခုလေးတင်' : 'Just now';
+  }
+  if (diffSec < 3600) {
+    const mins = Math.max(1, Math.floor(diffSec / 60));
+    return lang === 'my' ? `${mins} မိနစ်အကြာ` : `${mins}m ago`;
+  }
+  return new Date(parsed).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
