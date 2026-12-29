@@ -295,6 +295,60 @@ export function interpolateCoordinates(
   };
 }
 
+export function isValidLatLng(
+  coord: { lat?: number | null; lng?: number | null } | null | undefined
+): coord is { lat: number; lng: number } {
+  return Boolean(
+    coord &&
+      typeof coord.lat === 'number' &&
+      typeof coord.lng === 'number' &&
+      Number.isFinite(coord.lat) &&
+      Number.isFinite(coord.lng) &&
+      coord.lat >= -90 &&
+      coord.lat <= 90 &&
+      coord.lng >= -180 &&
+      coord.lng <= 180
+  );
+}
+
+export function computeMapBounds(
+  points: readonly ({ lat?: number | null; lng?: number | null } | null | undefined)[]
+): [[number, number], [number, number]] | null {
+  const valid = points.filter(isValidLatLng);
+  if (valid.length === 0) return null;
+  let minLat = valid[0].lat;
+  let maxLat = valid[0].lat;
+  let minLng = valid[0].lng;
+  let maxLng = valid[0].lng;
+  for (let i = 1; i < valid.length; i += 1) {
+    const p = valid[i];
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lng < minLng) minLng = p.lng;
+    if (p.lng > maxLng) maxLng = p.lng;
+  }
+  return [
+    [minLng, minLat],
+    [maxLng, maxLat],
+  ];
+}
+
+export function formatDistanceBetween(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number },
+  lang: 'my' | 'en'
+): string {
+  const meters = haversineMeters(from.lat, from.lng, to.lat, to.lng);
+  if (!Number.isFinite(meters)) return '';
+  if (meters < 1000) {
+    const rounded = Math.max(10, Math.round(meters / 10) * 10);
+    return lang === 'my' ? `${rounded} မီတာ` : `${rounded} m`;
+  }
+  const km = meters / 1000;
+  const formatted = km < 10 ? km.toFixed(1) : Math.round(km).toString();
+  return `${formatted} km`;
+}
+
 export function buildDriverOperationsSummary(params: {
   bookings: readonly Booking[];
   vehicles: readonly Vehicle[];

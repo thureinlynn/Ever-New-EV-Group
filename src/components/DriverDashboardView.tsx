@@ -62,6 +62,17 @@ import {
   formatTelHref,
 } from '../utils/driverProfile';
 import { paginateItems } from '../utils/pagination';
+import {
+  dispatchBrowserNotification,
+  sendRoleTestNotification,
+} from '../utils/notifications';
+import {
+  getNotificationPermissionState,
+  readPermissionPromptDismissed,
+  requestNotificationPermissionState,
+  savePermissionPromptDismissed,
+  type BrowserPermissionState,
+} from '../utils/permissions';
 import { BrandLogo } from './BrandLogo';
 import { DriverContactButtons } from './DriverContactButtons';
 import type { AdminMutationResult } from './AdminFleetPanel';
@@ -191,11 +202,61 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
   const [selectedMapBookingId, setSelectedMapBookingId] = useState<string | null>(
     null
   );
+  const [browserNotifPerm, setBrowserNotifPerm] = useState<BrowserPermissionState>(() =>
+    getNotificationPermissionState()
+  );
+  const [driverNotifBannerDismissed, setDriverNotifBannerDismissed] = useState<boolean>(() =>
+    readPermissionPromptDismissed('evernew_driver_pwa_notif_dismissed_v1')
+  );
+  const [requestingNotifPerm, setRequestingNotifPerm] = useState(false);
+  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
 
   const lastSentRef = useRef<{ lat: number; lng: number; timestampMs: number } | null>(
     null
   );
   const prevUnreadCountRef = useRef<number>(0);
+  const seenDriverNotifIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const syncPerm = () => setBrowserNotifPerm(getNotificationPermissionState());
+    syncPerm();
+    window.addEventListener('focus', syncPerm);
+    return () => window.removeEventListener('focus', syncPerm);
+  }, []);
+
+  const handleEnableDriverPwaNotifs = async () => {
+    if (browserNotifPerm === 'granted') {
+      sendRoleTestNotification('driver', lang);
+      setNotifFeedback(
+        lang === 'my'
+          ? 'စမ်းသပ် PWA အသိပေးချက် ပေးပို့ပြီးပါပြီ။'
+          : 'Sent a test PWA alert notification.'
+      );
+      return;
+    }
+    setRequestingNotifPerm(true);
+    setNotifFeedback(null);
+    try {
+      const next = await requestNotificationPermissionState();
+      setBrowserNotifPerm(next);
+      if (next === 'granted') {
+        sendRoleTestNotification('driver', lang);
+        setNotifFeedback(
+          lang === 'my'
+            ? 'ယာဉ်မောင်း PWA အသိပေးချက် ဖွင့်ပြီးပါပြီ။'
+            : 'Driver PWA notifications are enabled.'
+        );
+      } else if (next === 'denied') {
+        setNotifFeedback(
+          lang === 'my'
+            ? 'ဘရောက်ဇာ ဆက်တင်မှ Notifications ကို ခွင့်ပြုပေးပါ။'
+            : 'Notifications are blocked in your browser. Enable them from site settings.'
+        );
+      }
+    } finally {
+      setRequestingNotifPerm(false);
+    }
+  };
 
   const vehicleMap = useMemo(
     () => new Map(vehicles.map((v) => [v.id, v])),
@@ -324,24 +385,13 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
     );
   }, [driverTransactions, driverSettlements, paymentFilter]);
 
-  // Subtle audio chime + optional browser Notification when a new dispatch arrives
+  // Subtle audio chime + PWA/browser Notification when a new dispatch arrives
   useEffect(() => {
     if (unreadNotifs.length > prevUnreadCountRef.current) {
       if (soundEnabled) playDispatchChime();
       const newest = unreadNotifs[0];
-      if (
-        newest &&
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        Notification.permission === 'granted'
-      ) {
-        try {
-          new Notification(lang === 'my' ? newest.titleMy : newest.titleEn, {
-            body: lang === 'my' ? newest.messageMy : newest.messageEn,
-          });
-        } catch {
-          // Notification constructor unsupported in current context
-        }
+      if (newest) {
+        dispatchBrowserNotification(newest, lang, seenDriverNotifIdsRef.current);
       }
     }
     prevUnreadCountRef.current = unreadNotifs.length;
@@ -615,6 +665,64 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
             </button>
           </div>
         )}
+
+        {/* Driver PWA Notification Permission Prompt Banner */}
+        {tab !== 'notifications' &&
+          browserNotifPerm === 'default' &&
+          !driverNotifBannerDismissed && (
+            <div
+              data-testid="driver-pwa-notif-prompt"
+              className="rounded-3xl bg-[#FFFDF2] dark:bg-slate-900 border border-[#FFCE00]/80 dark:border-yellow-700/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <span className="h-9 w-9 rounded-2xl bg-[#FFCE00] text-[#1E2538] flex items-center justify-center shrink-0">
+                  <Bell className="h-4.5 w-4.5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-extrabold text-[#1E2538] dark:text-white">
+                    {lang === 'my'
+                      ? 'PWA အသိပေးချက် (Notifications) ဖွင့်ထားပါ'
+                      : 'Turn On Driver PWA Notifications'}
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    {lang === 'my'
+                      ? 'ခရီးစဉ်အသစ် တာဝန်ပေးသည့်အခါ ဖုန်း/ဘရောက်ဇာတွင် ချက်ချင်းသတိပေးချက် ရရှိရန် ဖွင့်ပေးပါ။'
+                      : 'Enable push-style alerts so new assigned trips pop up immediately on this device.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    savePermissionPromptDismissed(
+                      'evernew_driver_pwa_notif_dismissed_v1',
+                      true
+                    );
+                    setDriverNotifBannerDismissed(true);
+                  }}
+                  className="min-h-[36px] rounded-xl px-3 text-xs font-bold text-slate-500 hover:text-[#1E2538] dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                >
+                  {lang === 'my' ? 'နောက်မှ' : 'Not now'}
+                </button>
+                <button
+                  type="button"
+                  disabled={requestingNotifPerm}
+                  onClick={() => void handleEnableDriverPwaNotifs()}
+                  data-testid="driver-prompt-enable-pwa-btn"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-60 px-3.5 text-xs font-extrabold text-[#1E2538] cursor-pointer interactive-press shadow-2xs"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  {requestingNotifPerm
+                    ? '...'
+                    : lang === 'my'
+                      ? 'PWA အသိပေးချက် ဖွင့်မည်'
+                      : 'Turn On PWA Alerts'}
+                </button>
+              </div>
+            </div>
+          )}
 
         {/* Driver Floating Bottom Navigation Capsule */}
         <nav
@@ -1416,23 +1524,75 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
         {/* TAB 3: NOTIFICATIONS */}
         {tab === 'notifications' && (
           <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
               <h2 className="font-display text-base font-extrabold text-[#1E2538] dark:text-white">
                 {lang === 'my' ? 'ယာဉ်မောင်း အကြောင်းကြားချက်များ' : 'Dispatch Notifications'}
               </h2>
-              {unreadNotifs.length > 0 && (
+
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    onMarkAllNotificationsRead(unreadNotifs.map((n) => n.id))
-                  }
-                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 text-xs font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer"
+                  disabled={requestingNotifPerm || browserNotifPerm === 'unsupported'}
+                  onClick={() => void handleEnableDriverPwaNotifs()}
+                  data-testid="driver-enable-pwa-notif-btn"
+                  className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold cursor-pointer interactive-press disabled:opacity-50 ${
+                    browserNotifPerm === 'granted'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100'
+                      : browserNotifPerm === 'denied'
+                        ? 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                        : 'bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] shadow-2xs'
+                  }`}
                 >
-                  <CheckCheck className="h-3.5 w-3.5" />
-                  {lang === 'my' ? 'အားလုံးဖတ်ပြီး' : 'Mark all read'}
+                  <Bell className="h-3.5 w-3.5" />
+                  {requestingNotifPerm
+                    ? '...'
+                    : browserNotifPerm === 'granted'
+                      ? lang === 'my'
+                        ? 'PWA အသိပေးချက် ဖွင့်ပြီး · စမ်းသပ်'
+                        : 'PWA Alerts On · Test'
+                      : browserNotifPerm === 'denied'
+                        ? lang === 'my'
+                          ? 'PWA အသိပေးချက် ပိတ်ထားသည်'
+                          : 'Alerts Blocked'
+                        : browserNotifPerm === 'unsupported'
+                          ? lang === 'my'
+                            ? 'PWA မပံ့ပိုးပါ'
+                            : 'Alerts Unsupported'
+                          : lang === 'my'
+                            ? 'PWA အသိပေးချက် ဖွင့်မည်'
+                            : 'Turn On PWA Alerts'}
                 </button>
-              )}
+
+                {unreadNotifs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onMarkAllNotificationsRead(unreadNotifs.map((n) => n.id))
+                    }
+                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 text-xs font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer"
+                  >
+                    <CheckCheck className="h-3.5 w-3.5" />
+                    {lang === 'my' ? 'အားလုံးဖတ်ပြီး' : 'Mark all read'}
+                  </button>
+                )}
+              </div>
             </div>
+
+            {(notifFeedback || browserNotifPerm === 'denied') && (
+              <p
+                role="status"
+                className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                  browserNotifPerm === 'denied'
+                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border border-amber-200/80 dark:border-amber-800/70'
+                    : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70'
+                }`}
+              >
+                {notifFeedback ??
+                  (lang === 'my'
+                    ? 'ဘရောက်ဇာ / PWA ဆက်တင်မှ Notifications ကို Allow လုပ်ပေးမှ အသိပေးချက်အသစ်များ ပေါ်လာပါမည်။'
+                    : 'Notifications are currently blocked. Allow notifications for this app in your browser or device settings.')}
+              </p>
+            )}
 
             {notifications.length === 0 ? (
               <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">

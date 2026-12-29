@@ -467,28 +467,152 @@ export function mergeAdminNotifications(params: {
   return Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export function dispatchBrowserNotification(
-  notif: AppNotification,
-  lang: 'en' | 'my',
-  seenIds: Set<string>
+export interface PwaNotificationPayload {
+  title: string;
+  body: string;
+  tag?: string;
+  icon?: string;
+  badge?: string;
+}
+
+export interface BrowserNotifRuntime {
+  NotificationCtor?: typeof Notification;
+  serviceWorker?: {
+    getRegistration?: () => Promise<{
+      active?: unknown;
+      showNotification?: (title: string, options?: NotificationOptions) => Promise<void>;
+    } | undefined>;
+  };
+}
+
+export function showPwaOrBrowserNotification(
+  payload: PwaNotificationPayload,
+  runtime?: BrowserNotifRuntime
 ): boolean {
-  if (notif.read || seenIds.has(notif.id)) return false;
-  seenIds.add(notif.id);
   const NotificationCtor =
-    typeof globalThis !== 'undefined' && 'Notification' in globalThis
+    runtime?.NotificationCtor ??
+    (typeof globalThis !== 'undefined' && 'Notification' in globalThis
       ? (globalThis as { Notification?: typeof Notification }).Notification
-      : undefined;
+      : undefined);
+
   if (!NotificationCtor || NotificationCtor.permission !== 'granted') {
     return false;
   }
-  try {
-    new NotificationCtor(lang === 'my' ? notif.titleMy : notif.titleEn, {
-      body: lang === 'my' ? notif.messageMy : notif.messageEn,
-      tag: notif.id,
-    });
-    return true;
-  } catch {
-    return false;
+
+  const icon = payload.icon ?? '/pwa-192x192.png';
+  const badge = payload.badge ?? '/pwa-192x192.png';
+  const fireFallbackConstructor = () => {
+    try {
+      new NotificationCtor(payload.title, {
+        body: payload.body,
+        tag: payload.tag,
+        icon,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const swContainer =
+    runtime?.serviceWorker ??
+    (typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+      ? navigator.serviceWorker
+      : undefined);
+
+  if (swContainer && typeof swContainer.getRegistration === 'function') {
+    try {
+      void swContainer
+        .getRegistration()
+        .then((reg) => {
+          if (reg && typeof reg.showNotification === 'function') {
+            return reg.showNotification(payload.title, {
+              body: payload.body,
+              tag: payload.tag,
+              icon,
+              badge,
+            });
+          }
+          fireFallbackConstructor();
+          return undefined;
+        })
+        .catch(() => {
+          fireFallbackConstructor();
+        });
+      return true;
+    } catch {
+      return fireFallbackConstructor();
+    }
   }
+
+  return fireFallbackConstructor();
 }
 
+export function sendRoleTestNotification(
+  role: 'driver' | 'admin' | 'user',
+  lang: 'en' | 'my',
+  runtime?: BrowserNotifRuntime
+): boolean {
+  const copy = {
+    driver: {
+      en: {
+        title: 'Driver PWA Alerts Enabled · Ever New EV',
+        body: 'You will receive live dispatch, pickup, and trip alerts here.',
+      },
+      my: {
+        title: 'ယာဉ်မောင်း PWA အသိပေးချက် ဖွင့်ပြီး · Ever New EV',
+        body: 'တာဝန်ပေးအပ်မှုနှင့် ခရီးစဉ်အသိပေးချက်များကို ချက်ချင်းလက်ခံရရှိပါမည်။',
+      },
+    },
+    admin: {
+      en: {
+        title: 'Admin PWA Alerts Enabled · Ever New EV',
+        body: 'Instant browser & PWA popups are active for new bookings and driver updates.',
+      },
+      my: {
+        title: 'Admin PWA အသိပေးချက် ဖွင့်ပြီး · Ever New EV',
+        body: 'ဘိုကင်အသစ်များနှင့် ယာဉ်မောင်းလှုပ်ရှားမှုများကို ချက်ချင်းအသိပေးပါမည်။',
+      },
+    },
+    user: {
+      en: {
+        title: 'Trip Alerts Enabled · Ever New EV',
+        body: 'You will be notified when Admin confirms your booking or your driver is on the way.',
+      },
+      my: {
+        title: 'ခရီးစဉ် အသိပေးချက် ဖွင့်ပြီး · Ever New EV',
+        body: 'ဘိုကင်အတည်ပြုမှုနှင့် ယာဉ်မောင်းလာကြိုချိန်များကို အချိန်နှင့်တပြေးညီ အသိပေးပါမည်။',
+      },
+    },
+  }[role][lang];
+
+  return showPwaOrBrowserNotification(
+    {
+      title: copy.title,
+      body: copy.body,
+      tag: `ev-test-${role}`,
+    },
+    runtime
+  );
+}
+
+export function dispatchBrowserNotification(
+  notif: AppNotification,
+  lang: 'en' | 'my',
+  seenIds: Set<string>,
+  runtime?: BrowserNotifRuntime
+): boolean {
+  if (notif.read || seenIds.has(notif.id)) return false;
+  const ok = showPwaOrBrowserNotification(
+    {
+      title: lang === 'my' ? notif.titleMy : notif.titleEn,
+      body: lang === 'my' ? notif.messageMy : notif.messageEn,
+      tag: notif.id,
+    },
+    runtime
+  );
+  if (ok) {
+    seenIds.add(notif.id);
+  }
+  return ok;
+}

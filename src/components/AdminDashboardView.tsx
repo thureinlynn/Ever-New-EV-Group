@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -75,6 +75,14 @@ import {
   normalizeBookingDispatchStatus,
   resolveAssignedDriverSnapshot,
 } from '../utils/dispatchLifecycle';
+import { sendRoleTestNotification } from '../utils/notifications';
+import {
+  getNotificationPermissionState,
+  readPermissionPromptDismissed,
+  requestNotificationPermissionState,
+  savePermissionPromptDismissed,
+  type BrowserPermissionState,
+} from '../utils/permissions';
 import { AdminDriversPanel } from './AdminDriversPanel';
 import { AdminErpPanel } from './AdminErpPanel';
 import { AdminFleetPanel, type AdminMutationResult } from './AdminFleetPanel';
@@ -267,9 +275,55 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [confirmingPayId, setConfirmingPayId] = useState<string | null>(null);
   const [deleteVehicleError, setDeleteVehicleError] = useState<string | null>(null);
   const [rulesCopied, setRulesCopied] = useState(false);
-  const [browserNotifPerm, setBrowserNotifPerm] = useState<NotificationPermission | 'unsupported'>(() =>
-    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  const [browserNotifPerm, setBrowserNotifPerm] = useState<BrowserPermissionState>(() =>
+    getNotificationPermissionState()
   );
+  const [adminNotifPromptDismissed, setAdminNotifPromptDismissed] = useState<boolean>(() =>
+    readPermissionPromptDismissed('evernew_admin_pwa_notif_dismissed_v1')
+  );
+  const [requestingAdminNotif, setRequestingAdminNotif] = useState(false);
+  const [adminNotifFeedback, setAdminNotifFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncPerm = () => setBrowserNotifPerm(getNotificationPermissionState());
+    syncPerm();
+    window.addEventListener('focus', syncPerm);
+    return () => window.removeEventListener('focus', syncPerm);
+  }, []);
+
+  const handleEnableAdminNotifs = async () => {
+    if (browserNotifPerm === 'granted') {
+      sendRoleTestNotification('admin', lang);
+      setAdminNotifFeedback(
+        lang === 'my'
+          ? 'Admin Browser / PWA စမ်းသပ်အသိပေးချက် ပေးပို့ပြီးပါပြီ။'
+          : 'Sent a test Admin Browser / PWA notification.'
+      );
+      return;
+    }
+    setRequestingAdminNotif(true);
+    setAdminNotifFeedback(null);
+    try {
+      const next = await requestNotificationPermissionState();
+      setBrowserNotifPerm(next);
+      if (next === 'granted') {
+        sendRoleTestNotification('admin', lang);
+        setAdminNotifFeedback(
+          lang === 'my'
+            ? 'Admin Browser / PWA အသိပေးချက် ဖွင့်ပြီးပါပြီ။'
+            : 'Admin Browser / PWA notifications are enabled.'
+        );
+      } else if (next === 'denied') {
+        setAdminNotifFeedback(
+          lang === 'my'
+            ? 'ဘရောက်ဇာ ဆက်တင်မှ Notifications ကို ခွင့်ပြုပေးပါ။'
+            : 'Browser / PWA notifications are blocked. Allow notifications in site settings.'
+        );
+      }
+    } finally {
+      setRequestingAdminNotif(false);
+    }
+  };
 
   // Admin account form state
   const [newAdminEmail, setNewAdminEmail] = useState('');
@@ -876,20 +930,38 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {browserNotifPerm === 'default' && (
-              <button
-                type="button"
-                onClick={() => {
-                  void Notification.requestPermission()
-                    .then((perm) => setBrowserNotifPerm(perm))
-                    .catch(() => {});
-                }}
-                className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-[#FFF6CC] dark:bg-[#FFCE00]/15 hover:bg-[#FFCE00] px-2.5 text-xs font-extrabold text-[#1E2538] dark:text-[#FFCE00] dark:hover:text-[#1E2538] cursor-pointer interactive-press"
-              >
-                <Bell className="h-3.5 w-3.5" />
-                {lang === 'my' ? 'အသိပေးချက် ဖွင့်မည်' : 'Enable Alerts'}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={requestingAdminNotif || browserNotifPerm === 'unsupported'}
+              onClick={() => void handleEnableAdminNotifs()}
+              data-testid="admin-enable-notif-btn"
+              className={`min-h-[34px] inline-flex items-center gap-1 rounded-xl px-2.5 text-xs font-extrabold cursor-pointer interactive-press disabled:opacity-50 ${
+                browserNotifPerm === 'granted'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100'
+                  : browserNotifPerm === 'denied'
+                    ? 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                    : 'bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538] shadow-2xs'
+              }`}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              {requestingAdminNotif
+                ? '...'
+                : browserNotifPerm === 'granted'
+                  ? lang === 'my'
+                    ? 'PWA ဖွင့်ပြီး · စမ်းသပ်'
+                    : 'PWA Alerts On · Test'
+                  : browserNotifPerm === 'denied'
+                    ? lang === 'my'
+                      ? 'အသိပေးချက် ပိတ်ထားသည်'
+                      : 'Alerts Blocked'
+                    : browserNotifPerm === 'unsupported'
+                      ? lang === 'my'
+                        ? 'မပံ့ပိုးပါ'
+                        : 'Unsupported'
+                      : lang === 'my'
+                        ? 'Browser / PWA ဖွင့်မည်'
+                        : 'Enable PWA Alerts'}
+            </button>
             {unreadAdminNotifIds.length > 0 && onMarkAllNotificationsRead && (
               <button
                 type="button"
@@ -922,6 +994,79 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </button>
           </div>
         </div>
+
+        {(browserNotifPerm === 'default' && !adminNotifPromptDismissed) ||
+        browserNotifPerm === 'denied' ||
+        adminNotifFeedback ? (
+          <div
+            data-testid="admin-pwa-notif-prompt"
+            className={`px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
+              browserNotifPerm === 'denied'
+                ? 'bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
+                : browserNotifPerm === 'granted'
+                  ? 'bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-[#FFFDF2] dark:bg-yellow-950/20 text-[#1E2538] dark:text-slate-100'
+            }`}
+          >
+            <div className="min-w-0">
+              <p className="font-extrabold">
+                {browserNotifPerm === 'denied'
+                  ? lang === 'my'
+                    ? 'Admin Browser / PWA အသိပေးချက် ပိတ်ထားပါသည်'
+                    : 'Admin Browser / PWA Notifications Blocked'
+                  : browserNotifPerm === 'granted'
+                    ? adminNotifFeedback
+                    : lang === 'my'
+                      ? 'Admin Browser / PWA အသိပေးချက် ဖွင့်ထားပါ'
+                      : 'Turn On Admin Browser / PWA Notifications'}
+              </p>
+              <p className="text-[11px] opacity-85 mt-0.5">
+                {browserNotifPerm === 'denied'
+                  ? adminNotifFeedback ??
+                    (lang === 'my'
+                      ? 'ဘရောက်ဇာ URL ဘေးရှိ Lock/Site Settings မှ Notifications ကို Allow ပြောင်းပေးပါ။'
+                      : 'Allow notifications in your browser or installed PWA settings to receive booking alerts.')
+                  : browserNotifPerm === 'granted'
+                    ? lang === 'my'
+                      ? 'ဘိုကင်အသစ်များနှင့် ယာဉ်မောင်းအခြေအနေများကို ချက်ချင်းပြသပေးပါမည်။'
+                      : 'Live booking and dispatch alerts are active.'
+                    : lang === 'my'
+                      ? 'ဖောက်သည် ဘိုကင်အသစ်တင်တိုင်း Browser သို့မဟုတ် PWA တွင် ချက်ချင်းသတိပေးချက် ပေါ်လာစေရန် ဖွင့်ပါ။'
+                      : 'Get immediate browser or PWA popups whenever customers submit bookings or drivers update trips.'}
+              </p>
+            </div>
+
+            {browserNotifPerm === 'default' && (
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    savePermissionPromptDismissed(
+                      'evernew_admin_pwa_notif_dismissed_v1',
+                      true
+                    );
+                    setAdminNotifPromptDismissed(true);
+                  }}
+                  className="min-h-[32px] rounded-xl px-2.5 text-[11px] font-bold text-slate-500 hover:text-[#1E2538] dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                >
+                  {lang === 'my' ? 'နောက်မှ' : 'Later'}
+                </button>
+                <button
+                  type="button"
+                  disabled={requestingAdminNotif}
+                  onClick={() => void handleEnableAdminNotifs()}
+                  data-testid="admin-enable-notif-banner-btn"
+                  className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] px-3 text-xs font-extrabold text-[#1E2538] cursor-pointer interactive-press shadow-2xs"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  {lang === 'my'
+                    ? 'Browser / PWA အသိပေးချက် ဖွင့်မည်'
+                    : 'Turn On Admin PWA Alerts'}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : null}
 
         {notifsExpanded && (
           <>

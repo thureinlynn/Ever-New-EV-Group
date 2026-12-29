@@ -5,8 +5,11 @@ import {
   applyDispatchTransition,
   buildDriverOperationsSummary,
   canTransitionDispatchStatus,
+  computeMapBounds,
+  formatDistanceBetween,
   interpolateCoordinates,
   isBookingAssignedToDriver,
+  isValidLatLng,
   mapDispatchStatusToNotificationKind,
   resolveAssignedDriverSnapshot,
   shouldPublishLocationUpdate,
@@ -198,4 +201,40 @@ test('GPS update throttling, coordinate interpolation, and operations live summa
   assert.equal(ops.length, 1);
   assert.equal(ops[0].dispatchStatus, 'en_route_pickup');
   assert.equal(ops[0].location?.lat, 18.95);
+});
+
+test('coordinate validation, bounds calculation, and distance formatting for user location marker', () => {
+  assert.equal(isValidLatLng({ lat: 16.8661, lng: 96.1561 }), true);
+  assert.equal(isValidLatLng({ lat: 95, lng: 96.1 }), false);
+  assert.equal(isValidLatLng({ lat: Number.NaN, lng: 96.1 }), false);
+  assert.equal(isValidLatLng(null), false);
+
+  const bounds = computeMapBounds([
+    null,
+    { lat: 16.8661, lng: 96.1561 },
+    { lat: 18.9429, lng: 96.4591 },
+    { lat: 17.3352, lng: 96.4814 },
+  ]);
+  assert.deepEqual(bounds, [
+    [96.1561, 16.8661],
+    [96.4814, 18.9429],
+  ]);
+  assert.equal(computeMapBounds([null, undefined]), null);
+
+  assert.equal(
+    formatDistanceBetween(
+      { lat: 16.8661, lng: 96.1561 },
+      { lat: 16.8681, lng: 96.1561 },
+      'en'
+    ),
+    '220 m'
+  );
+  assert.equal(
+    formatDistanceBetween(
+      { lat: 16.8661, lng: 96.1561 },
+      { lat: 17.3352, lng: 96.4814 },
+      'en'
+    ),
+    '63 km'
+  );
 });

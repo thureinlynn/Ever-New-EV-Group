@@ -41,8 +41,10 @@ import {
   resolveBookingRouteGeo,
 } from '../utils/dispatchLifecycle';
 import { CarSeatIcon } from './CarSeatIcon';
+import { DevicePermissionsPanel } from './DevicePermissionsPanel';
 import { DriverContactButtons } from './DriverContactButtons';
 import { VehicleCardImage } from './VehicleCardImage';
+import { useDevicePermissions } from '../hooks/useDevicePermissions';
 import { REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
 
 const LiveTrackingMap = lazy(() =>
@@ -159,9 +161,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [trackingBookingId, setTrackingBookingId] = useState<string | null>(null);
   const [liveTrackedLocation, setLiveTrackedLocation] =
     useState<DriverLiveLocation | null>(null);
-  const [browserNotifPerm, setBrowserNotifPerm] = useState<NotificationPermission | 'unsupported'>(() =>
-    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
-  );
+  const {
+    notifPerm,
+    locationPerm,
+    nearestCity,
+    notifNote,
+    locationError,
+    requestingNotif,
+    requestingLocation,
+    showPromptBanner,
+    requestNotifications,
+    requestLocation,
+    dismissPrompt,
+  } = useDevicePermissions(lang);
 
   const unreadNotifIds = useMemo(
     () => notifications.filter((n) => !n.read).map((n) => n.id),
@@ -295,6 +307,23 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             </div>
           </div>
         </section>
+
+        {showPromptBanner && (
+          <DevicePermissionsPanel
+            variant="banner"
+            lang={lang}
+            notifPerm={notifPerm}
+            locationPerm={locationPerm}
+            nearestCity={nearestCity}
+            notifNote={notifNote}
+            locationError={locationError}
+            requestingNotif={requestingNotif}
+            requestingLocation={requestingLocation}
+            onRequestNotifications={() => void requestNotifications()}
+            onRequestLocation={() => void requestLocation()}
+            onDismiss={dismissPrompt}
+          />
+        )}
       </div>
     );
   }
@@ -342,6 +371,24 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
       </section>
 
+      {/* Permission Prompt for Notifications & Location */}
+      {showPromptBanner && (
+        <DevicePermissionsPanel
+          variant="banner"
+          lang={lang}
+          notifPerm={notifPerm}
+          locationPerm={locationPerm}
+          nearestCity={nearestCity}
+          notifNote={notifNote}
+          locationError={locationError}
+          requestingNotif={requestingNotif}
+          requestingLocation={requestingLocation}
+          onRequestNotifications={() => void requestNotifications()}
+          onRequestLocation={() => void requestLocation()}
+          onDismiss={dismissPrompt}
+        />
+      )}
+
       {/* Booking Confirm / Cancel Notifications directly under Orders & Trips - My Orders */}
       <section
         data-testid="user-notifications-section"
@@ -362,20 +409,60 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </h2>
 
           <div className="flex flex-wrap items-center gap-2">
-            {browserNotifPerm === 'default' && (
-              <button
-                type="button"
-                onClick={() => {
-                  void Notification.requestPermission()
-                    .then((perm) => setBrowserNotifPerm(perm))
-                    .catch(() => {});
-                }}
-                className="min-h-[32px] inline-flex items-center gap-1 rounded-xl bg-[#FFF6CC] dark:bg-[#FFCE00]/15 hover:bg-[#FFCE00] px-2.5 text-[11px] font-extrabold text-[#1E2538] dark:text-[#FFCE00] dark:hover:text-[#1E2538] cursor-pointer interactive-press"
-              >
-                <Bell className="h-3.5 w-3.5" />
-                {lang === 'my' ? 'အသိပေးချက် ဖွင့်မည်' : 'Enable Alerts'}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={requestingNotif || notifPerm === 'unsupported'}
+              onClick={() => void requestNotifications()}
+              data-testid="orders-header-notif-btn"
+              className={`min-h-[32px] inline-flex items-center gap-1 rounded-xl px-2.5 text-[11px] font-extrabold cursor-pointer interactive-press disabled:opacity-50 ${
+                notifPerm === 'granted'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                  : notifPerm === 'denied'
+                    ? 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                    : 'bg-[#FFCE00] hover:bg-[#FFD93B] text-[#1E2538]'
+              }`}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              {notifPerm === 'granted'
+                ? lang === 'my'
+                  ? 'အသိပေးချက် ဖွင့်ပြီး'
+                  : 'Alerts On'
+                : notifPerm === 'denied'
+                  ? lang === 'my'
+                    ? 'ပိတ်ထားသည်'
+                    : 'Blocked'
+                  : lang === 'my'
+                    ? 'အသိပေးချက် ဖွင့်မည်'
+                    : 'Enable Alerts'}
+            </button>
+
+            <button
+              type="button"
+              disabled={requestingLocation || locationPerm === 'unsupported'}
+              onClick={() => void requestLocation()}
+              data-testid="orders-header-location-btn"
+              className={`min-h-[32px] inline-flex items-center gap-1 rounded-xl px-2.5 text-[11px] font-extrabold cursor-pointer interactive-press disabled:opacity-50 ${
+                locationPerm === 'granted'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                  : locationPerm === 'denied'
+                    ? 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                    : 'bg-[#FFF6CC] dark:bg-[#FFCE00]/15 hover:bg-[#FFCE00] text-[#1E2538] dark:text-[#FFCE00] dark:hover:text-[#1E2538]'
+              }`}
+            >
+              <Navigation className="h-3.5 w-3.5" />
+              {locationPerm === 'granted'
+                ? lang === 'my'
+                  ? 'တည်နေရာ ဖွင့်ပြီး'
+                  : 'Location On'
+                : locationPerm === 'denied'
+                  ? lang === 'my'
+                    ? 'တည်နေရာ ပိတ်ထား'
+                    : 'Location Blocked'
+                  : lang === 'my'
+                    ? 'တည်နေရာ ခွင့်ပြုမည်'
+                    : 'Allow Location'}
+            </button>
+
             {unreadNotifIds.length > 0 && onMarkAllNotificationsRead && (
               <button
                 type="button"
@@ -803,6 +890,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                             origin={routeGeo.origin}
                             destination={routeGeo.destination}
                             liveLocation={resolvedLoc}
+                            userLocation={
+                              nearestCity
+                                ? { lat: nearestCity.lat, lng: nearestCity.lng }
+                                : null
+                            }
                             driverName={driverName}
                             plateNumber={activeVehicle?.plateNumber}
                             lang={lang}

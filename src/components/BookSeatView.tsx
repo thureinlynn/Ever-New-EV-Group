@@ -49,8 +49,10 @@ import {
 import { REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
 import { CarSeatIcon } from './CarSeatIcon';
 import { CorridorMapHero } from './CorridorMapHero';
+import { DevicePermissionsPanel } from './DevicePermissionsPanel';
 import { SeatBookingSheet } from './SeatBookingSheet';
 import { VehicleCardImage } from './VehicleCardImage';
+import { useDevicePermissions } from '../hooks/useDevicePermissions';
 
 interface BookSeatViewProps {
   route: RouteId;
@@ -110,6 +112,19 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
       ? window.matchMedia('(min-width: 1024px)').matches
       : true
   );
+  const {
+    notifPerm,
+    locationPerm,
+    nearestCity,
+    notifNote,
+    locationError,
+    requestingNotif,
+    requestingLocation,
+    showPromptBanner,
+    requestNotifications,
+    requestLocation,
+    dismissPrompt,
+  } = useDevicePermissions(lang);
 
   // Pull-up bottom sheet & sticky map parallax state
   const heroSectionRef = useRef<HTMLDivElement>(null);
@@ -652,6 +667,37 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Polite Non-Blocking Alerts & Location Prompt for Passengers */}
+        {showPromptBanner && (
+          <DevicePermissionsPanel
+            variant="banner"
+            lang={lang}
+            notifPerm={notifPerm}
+            locationPerm={locationPerm}
+            nearestCity={nearestCity}
+            notifNote={notifNote}
+            locationError={locationError}
+            requestingNotif={requestingNotif}
+            requestingLocation={requestingLocation}
+            onRequestNotifications={() => void requestNotifications()}
+            onRequestLocation={() => void requestLocation()}
+            onApplyNearestCity={(cityId) => {
+              if (cityId === routeConfig.originCityId) return;
+              const targetTo =
+                cityId === routeConfig.destinationCityId
+                  ? routeConfig.originCityId
+                  : routeConfig.destinationCityId;
+              const nextRoute = findRouteBetweenCities(cityId, targetTo);
+              if (nextRoute) {
+                setRouteError('');
+                onChangeRoute(nextRoute.id);
+                onSelectTrip(null);
+              }
+            }}
+            onDismiss={dismissPrompt}
+          />
+        )}
 
         {/* Main Split Workspace: Departures List + Desktop Inline Cabin Studio */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

@@ -32,6 +32,8 @@ import {
 import { resolveProfileAvatarUrl } from '../constants/brand';
 import { isFirebaseConfigured, missingFirebaseEnvVars } from '../services/firebase';
 import { DEMO_ADMIN_EMAIL, DEMO_ADMIN_PASS } from '../services/repository';
+import { useDevicePermissions } from '../hooks/useDevicePermissions';
+import { DevicePermissionsPanel } from './DevicePermissionsPanel';
 
 interface ProfileViewProps {
   currentUser: UserProfile | null;
@@ -194,6 +196,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [pwFeedback, setPwFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
     null
   );
+  const {
+    notifPerm,
+    locationPerm,
+    nearestCity,
+    notifNote,
+    locationError,
+    requestingNotif,
+    requestingLocation,
+    requestNotifications,
+    requestLocation,
+  } = useDevicePermissions(lang);
 
   useEffect(() => {
     setAuthMode(initialAuthMode);
@@ -616,6 +629,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     </section>
   );
 
+  const permissionsCard = (
+    <DevicePermissionsPanel
+      variant="card"
+      lang={lang}
+      notifPerm={notifPerm}
+      locationPerm={locationPerm}
+      nearestCity={nearestCity}
+      notifNote={notifNote}
+      locationError={locationError}
+      requestingNotif={requestingNotif}
+      requestingLocation={requestingLocation}
+      onRequestNotifications={() => void requestNotifications()}
+      onRequestLocation={() => void requestLocation()}
+    />
+  );
+
   // --- Signed In View ---
   if (currentUser) {
     const avatarSrc = resolveProfileAvatarUrl(currentUser.photoUrl);
@@ -750,6 +779,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
         {/* Appearance, Language Switcher & Guide */}
         {appearanceCard}
+
+        {/* Device Notifications & Location Permissions */}
+        {permissionsCard}
 
         {/* Account Settings: Name Change & Password Change */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1171,6 +1203,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       {/* Theme toggle, Language toggle & Guide accessible before signing in */}
       {appearanceCard}
+
+      {/* Device Notifications & Location Permissions */}
+      {permissionsCard}
     </div>
   );
 };

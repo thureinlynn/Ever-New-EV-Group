@@ -11,6 +11,8 @@ import {
   mergeAdminNotifications,
   mergeDriverNotifications,
   mergeUserNotifications,
+  sendRoleTestNotification,
+  showPwaOrBrowserNotification,
 } from './notifications';
 
 const sampleVehicle: Vehicle = {
@@ -324,4 +326,56 @@ test('dispatchBrowserNotification deduplicates repeated notification IDs', () =>
     (globalThis as { Notification?: unknown }).Notification = originalNotification;
   }
 });
+
+test('showPwaOrBrowserNotification uses ServiceWorkerRegistration.showNotification when active SW exists', async () => {
+  let swShownTitle = '';
+  let swShownTag = '';
+  let constructorCalled = 0;
+
+  class MockNotification {
+    static permission: NotificationPermission = 'granted';
+    constructor() {
+      constructorCalled += 1;
+    }
+  }
+
+  const ok = showPwaOrBrowserNotification(
+    { title: 'Dispatch Assigned', body: 'EVS-1234', tag: 'ntf-1' },
+    {
+      NotificationCtor: MockNotification as unknown as typeof Notification,
+      serviceWorker: {
+        getRegistration: async () => ({
+          active: {},
+          showNotification: async (title, opts) => {
+            swShownTitle = title;
+            swShownTag = opts?.tag ?? '';
+          },
+        }),
+      },
+    }
+  );
+
+  assert.equal(ok, true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(swShownTitle, 'Dispatch Assigned');
+  assert.equal(swShownTag, 'ntf-1');
+  assert.equal(constructorCalled, 0);
+});
+
+test('sendRoleTestNotification fires bilingual test alert when permission is granted', () => {
+  let firedTitle = '';
+  class MockNotification {
+    static permission: NotificationPermission = 'granted';
+    constructor(title: string) {
+      firedTitle = title;
+    }
+  }
+
+  const ok = sendRoleTestNotification('driver', 'en', {
+    NotificationCtor: MockNotification as unknown as typeof Notification,
+  });
+  assert.equal(ok, true);
+  assert.match(firedTitle, /Driver PWA Alerts Enabled/);
+});
+
 
