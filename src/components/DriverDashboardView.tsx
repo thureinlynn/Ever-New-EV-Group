@@ -707,84 +707,77 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
 
         {/* TAB 1: DISPATCH ORDERS & LIVE GPS */}
         {tab === 'orders' && (
-          <div className="space-y-4">
-            {/* Active (Unfinished) vs Finished Sub-Page Switcher */}
+          <div className="relative">
+            {/* Layer 1: Sticky Sub-Page Switcher + Live Route Map (both stay pinned while orders scroll over) */}
             <div
-              role="tablist"
-              aria-label={lang === 'my' ? 'ခရီးစဉ် အမျိုးအစားများ' : 'Dispatch pages'}
-              className="grid grid-cols-2 gap-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-1.5 shadow-2xs"
+              data-testid="driver-sticky-route-map"
+              className={`sticky top-[74px] sm:top-[82px] ${
+                mapBooking && mapGeo ? 'z-0' : 'z-20'
+              } space-y-3`}
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={ordersPageTab === 'active'}
-                data-testid="driver-orders-tab-active"
-                onClick={() => {
-                  setOrdersPageTab('active');
-                  setSelectedMapBookingId(null);
-                }}
-                className={`min-h-[42px] rounded-xl px-3 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                  ordersPageTab === 'active'
-                    ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <span>{lang === 'my' ? 'မပြီးသေးသော ခရီးစဉ်' : 'Active'}</span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
-                    ordersPageTab === 'active'
-                      ? 'bg-[#FFCE00] text-[#1E2538]'
-                      : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
-                  }`}
-                >
-                  {unfinishedBookings.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={ordersPageTab === 'finished'}
-                data-testid="driver-orders-tab-finished"
-                onClick={() => {
-                  setOrdersPageTab('finished');
-                  setSelectedMapBookingId(null);
-                }}
-                className={`min-h-[42px] rounded-xl px-3 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                  ordersPageTab === 'finished'
-                    ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <span>{lang === 'my' ? 'ပြီးဆုံးပြီး ခရီးစဉ်' : 'Finished'}</span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
-                    ordersPageTab === 'finished'
-                      ? 'bg-emerald-500 text-white'
-                      : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
-                  }`}
-                >
-                  {finishedBookings.length}
-                </span>
-              </button>
-            </div>
-
-            {actionError && (
+              {/* Active (Unfinished) vs Finished Sub-Page Switcher */}
               <div
-                role="alert"
-                className="rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 px-4 py-3 text-xs font-bold text-red-700 dark:text-red-300"
+                role="tablist"
+                aria-label={lang === 'my' ? 'ခရီးစဉ် အမျိုးအစားများ' : 'Dispatch pages'}
+                className="grid grid-cols-2 gap-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-1.5 shadow-2xs"
               >
-                {actionError}
-              </div>
-            )}
-
-            <div className="relative">
-              {/* Layer 1: Sticky Live Route Map (stays pinned underneath as orders scroll up over it) */}
-              {mapBooking && mapGeo && (
-                <div
-                  data-testid="driver-sticky-route-map"
-                  className="sticky top-[74px] sm:top-[82px] z-0 rounded-t-3xl overflow-hidden shadow-[0_12px_32px_-12px_rgba(15,23,42,0.14)]"
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={ordersPageTab === 'active'}
+                  data-testid="driver-orders-tab-active"
+                  onClick={() => {
+                    setOrdersPageTab('active');
+                    setSelectedMapBookingId(null);
+                  }}
+                  className={`min-h-[42px] rounded-xl px-3 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                    ordersPageTab === 'active'
+                      ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
                 >
+                  <span>{lang === 'my' ? 'မပြီးသေးသော ခရီးစဉ်' : 'Active'}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                      ordersPageTab === 'active'
+                        ? 'bg-[#FFCE00] text-[#1E2538]'
+                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {unfinishedBookings.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={ordersPageTab === 'finished'}
+                  data-testid="driver-orders-tab-finished"
+                  onClick={() => {
+                    setOrdersPageTab('finished');
+                    setSelectedMapBookingId(null);
+                  }}
+                  className={`min-h-[42px] rounded-xl px-3 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                    ordersPageTab === 'finished'
+                      ? 'bg-[#1E2538] text-[#FFCE00] shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span>{lang === 'my' ? 'ပြီးဆုံးပြီး ခရီးစဉ်' : 'Finished'}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                      ordersPageTab === 'finished'
+                        ? 'bg-emerald-500 text-white'
+                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {finishedBookings.length}
+                  </span>
+                </button>
+              </div>
+
+              {mapBooking && mapGeo && (
+                <div className="rounded-t-3xl overflow-hidden shadow-[0_12px_32px_-12px_rgba(15,23,42,0.14)]">
                   <Suspense
                     fallback={
                       <div className="h-60 sm:h-72 rounded-t-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 animate-pulse" />
@@ -806,22 +799,38 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                   </Suspense>
                 </div>
               )}
+            </div>
 
-              {/* Layer 2: Slide-Over Orders Sheet (glides over the sticky map when scrolling up) */}
-              <div
-                data-testid="driver-orders-sheet"
-                className={
-                  mapBooking && mapGeo
-                    ? 'relative z-10 -mt-5 rounded-t-3xl bg-[#F5F6FA] dark:bg-[#0B101B] pt-3 pb-4 shadow-[0_-12px_30px_-12px_rgba(15,23,42,0.28)] border-t border-slate-200/80 dark:border-slate-800 space-y-3.5'
-                    : 'space-y-3.5'
-                }
-              >
-                {mapBooking && mapGeo && (
+            {/* Layer 2: Slide-Over Orders Sheet (glides over the sticky switcher & map when scrolling) */}
+            <div
+              data-testid="driver-orders-sheet"
+              className={
+                mapBooking && mapGeo
+                  ? 'relative z-10 -mt-5 rounded-t-3xl bg-[#F5F6FA] dark:bg-[#0B101B] pt-3 pb-4 shadow-[0_-12px_30px_-12px_rgba(15,23,42,0.28)] border-t border-slate-200/80 dark:border-slate-800 space-y-3.5'
+                  : 'relative z-10 mt-3 space-y-3.5'
+              }
+            >
+              {mapBooking && mapGeo && (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-x-[1px] top-6 bottom-0 -z-10 bg-[#F5F6FA] dark:bg-[#0B101B] transition-colors"
+                  />
                   <div
                     aria-hidden="true"
                     className="mx-auto h-1.5 w-11 rounded-full bg-slate-300 dark:bg-slate-700"
                   />
-                )}
+                </>
+              )}
+
+              {actionError && (
+                <div
+                  role="alert"
+                  className="rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 px-4 py-3 text-xs font-bold text-red-700 dark:text-red-300"
+                >
+                  {actionError}
+                </div>
+              )}
 
                 {/* GPS Stream Status Bar (shown on Active page) */}
                 {ordersPageTab === 'active' && (
@@ -1156,7 +1165,6 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                 )}
               </div>
             </div>
-          </div>
         )}
 
         {/* TAB 2: PAYMENTS & CASH BALANCE CREDIT */}
