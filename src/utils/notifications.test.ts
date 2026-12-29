@@ -242,7 +242,7 @@ test('mergeDriverNotifications retains dispatch and cancellation alerts for the 
   );
 });
 
-test('Pending bookings NEVER synthesize booking_confirmed notifications for user', () => {
+test('Pending bookings NEVER surface or synthesize booking_confirmed notifications for user', () => {
   const pendingBooking: Booking = {
     ...sampleBooking,
     id: 'bk-pending',
@@ -258,6 +258,21 @@ test('Pending bookings NEVER synthesize booking_confirmed notifications for user
     dismissedIds: [],
   });
   assert.equal(merged.length, 0);
+
+  const staleExplicitConfirmed = buildUserBookingNotification(
+    { ...pendingBooking, status: 'Confirmed' },
+    'booking_confirmed',
+    sampleVehicle
+  );
+  const guarded = mergeUserNotifications({
+    explicitNotifications: [staleExplicitConfirmed],
+    bookings: [pendingBooking],
+    vehicles: [sampleVehicle],
+    currentUser: sampleUser,
+    readIds: [],
+    dismissedIds: [],
+  });
+  assert.equal(guarded.length, 0);
 });
 
 test('mergeAdminNotifications synthesizes alert for userEmail-only booking and skips seed rows', () => {

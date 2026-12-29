@@ -497,20 +497,27 @@ export const SeatBookingSheet: React.FC<SeatBookingSheetProps> = ({
         )}
 
         {(inline || mobileStep === 'details') && (
-          <button
-            type="submit"
-            disabled={submitting || isOfflineCloudBlock}
-            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-65 text-[#1E2538] text-sm font-extrabold interactive-press shadow-sm cursor-pointer disabled:cursor-not-allowed"
-          >
-            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>
-              {submitting
-                ? lang === 'my'
-                  ? 'သိမ်းဆည်းနေသည်...'
-                  : 'Booking...'
-                : `${t.bookSeat.confirmBookingBtn}${totalFare > 0 ? ` · ${formatMmk(totalFare)}` : ''}`}
-            </span>
-          </button>
+          <div className="space-y-2">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 text-center">
+              {lang === 'my'
+                ? 'Admin မှ လက်ခံအတည်ပြုပြီးမှသာ ဘိုကင်အတည်ဖြစ်ပါမည် (မတိုင်မီ Pending ဖြစ်နေပါမည်)။'
+                : 'Your order stays Pending until Dispatch Admin accepts it.'}
+            </p>
+            <button
+              type="submit"
+              disabled={submitting || isOfflineCloudBlock}
+              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFCE00] hover:bg-[#FFD93B] disabled:opacity-65 text-[#1E2538] text-sm font-extrabold interactive-press shadow-sm cursor-pointer disabled:cursor-not-allowed"
+            >
+              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>
+                {submitting
+                  ? lang === 'my'
+                    ? 'တင်သွင်းနေသည်...'
+                    : 'Submitting...'
+                  : `${t.bookSeat.confirmBookingBtn}${totalFare > 0 ? ` · ${formatMmk(totalFare)}` : ''}`}
+              </span>
+            </button>
+          </div>
         )}
       </div>
     </form>

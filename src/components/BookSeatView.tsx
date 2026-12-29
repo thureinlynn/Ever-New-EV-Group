@@ -820,7 +820,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {lang === 'my'
-                      ? 'အခြားနေ့ရက်အတွက် ထိုင်ခုံနှင့် ကားစာရင်းကို ရွေးချယ်ပြီး ချက်ချင်းကြိုတင်မှာနိုင်ပါသည်။'
+                      ? 'အခြားနေ့ရက်အတွက် ထိုင်ခုံနှင့် ကားစာရင်းကို ရွေးချယ်ပြီး ကြိုတင်ဘိုကင် တင်သွင်းနိုင်ပါသည်။'
                       : 'Pre-book seats from upcoming departures on another day.'}
                   </p>
                 </div>
@@ -918,7 +918,7 @@ export const BookSeatView: React.FC<BookSeatViewProps> = ({
               <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400 max-w-xs mx-auto leading-relaxed">
                 {lang === 'my'
                   ? 'ဘယ်ဘက်မှ ခရီးစဉ်တစ်ခုကို ရွေးချယ်ပြီး ထိုင်ခုံနေရာနှင့် ဈေးနှုန်းများကို ကြည့်ရှုနိုင်ပါသည်။'
-                  : 'Tap any departure on the left to pick your preferred seat and confirm your ride.'}
+                  : 'Tap any departure on the left to pick your preferred seat and submit a booking request.'}
               </p>
             </div>
           )}

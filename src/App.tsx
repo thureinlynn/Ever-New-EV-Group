@@ -2675,8 +2675,16 @@ export default function App() {
   // Browser Notification dispatcher for newly arriving unread Admin & Customer alerts
   useEffect(() => {
     if (!currentUser || appShellMode === 'driver') return;
-    const activeFeed = isAdminUser ? adminNotifications : userNotifications;
-    const scopeKey = `${currentUser.uid}:${isAdminUser ? 'admin' : 'user'}`;
+    const isAdminConsoleOpen = isAdminUser && appShellMode === 'admin';
+    const activeFeed = isAdminConsoleOpen
+      ? adminNotifications
+      : isAdminUser
+        ? [
+            ...userNotifications,
+            ...adminNotifications.filter((n) => n.actorUid !== currentUser.uid),
+          ]
+        : userNotifications;
+    const scopeKey = `${currentUser.uid}:${isAdminConsoleOpen ? 'admin' : 'user'}`;
 
     if (browserNotifBaselineKeyRef.current !== scopeKey) {
       browserNotifBaselineKeyRef.current = scopeKey;

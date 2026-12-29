@@ -339,11 +339,16 @@ export function mergeUserNotifications(params: {
   const dismissedSet = new Set(dismissedIds);
   const readSet = new Set(readIds);
   const vehicleMap = new Map(vehicles.map((v) => [v.id, v]));
+  const bookingMap = new Map(bookings.map((b) => [b.id, b]));
   const byId = new Map<string, AppNotification>();
 
   for (const n of explicitNotifications) {
     if (!isNotificationForUser(n, currentUser)) continue;
     if (dismissedSet.has(n.id)) continue;
+    const matchedBooking = bookingMap.get(n.bookingId);
+    if (matchedBooking && matchedBooking.status === 'Pending' && n.kind !== 'booking_cancelled') {
+      continue;
+    }
     byId.set(n.id, { ...n, read: n.read || readSet.has(n.id) });
   }
 

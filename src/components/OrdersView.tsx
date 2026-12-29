@@ -90,6 +90,23 @@ const PROGRESS_STEPS: { key: BookingStatus; labelEn: string; labelMy: string }[]
   { key: 'Completed', labelEn: 'Completed', labelMy: 'ပြီးဆုံး' },
 ];
 
+function formatPassengerBookingStatus(status: BookingStatus, lang: Language): string {
+  switch (status) {
+    case 'Pending':
+      return lang === 'my'
+        ? 'Admin အတည်ပြုရန် စောင့်ဆိုင်းဆဲ (Pending)'
+        : 'Pending Admin Approval';
+    case 'Confirmed':
+      return lang === 'my' ? 'အတည်ပြုပြီး (Confirmed)' : 'Confirmed';
+    case 'Picked Up':
+      return lang === 'my' ? 'ကြိုပြီး (Picked Up)' : 'Picked Up';
+    case 'Completed':
+      return lang === 'my' ? 'ပြီးဆုံး (Completed)' : 'Completed';
+    case 'Cancelled':
+      return lang === 'my' ? 'ပယ်ဖျက်ပြီး (Cancelled)' : 'Cancelled';
+  }
+}
+
 const DISPATCH_CHIP: Record<
   DispatchStatus,
   { en: string; my: string; classes: string }
@@ -375,8 +392,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         {notifications.length === 0 ? (
           <p className="rounded-2xl bg-[#F5F6FA] dark:bg-slate-800/50 px-3.5 py-2.5 text-xs text-slate-500 dark:text-slate-400">
             {lang === 'my'
-              ? 'ဘိုကင် အတည်ပြုခြင်း သို့မဟုတ် ပယ်ဖျက်ခြင်း အကြောင်းကြားချက်များ ဤနေရာတွင် ပေါ်လာပါမည်။'
-              : 'Booking confirmation and cancellation updates will appear right here.'}
+              ? 'အကြောင်းကြားချက် မရှိသေးပါ — Admin မှ သင့်ဘိုကင်ကို လက်ခံအတည်ပြုပြီးမှ ဤနေရာတွင် အကြောင်းကြားချက် ပေါ်လာပါမည်။'
+              : 'No notifications yet — you will be notified here only after Admin accepts or updates your booking.'}
           </p>
         ) : (
           <div className="space-y-2">
@@ -621,8 +638,15 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300">
-                      <CheckCircle2 className="h-4 w-4 text-[#F59E0B] dark:text-[#FFCE00]" />
-                      {activeBooking.status} · {activeBooking.paymentMethod}
+                      {activeBooking.status === 'Pending' ? (
+                        <Clock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                      ) : activeBooking.status === 'Cancelled' ? (
+                        <XCircle className="h-4 w-4 text-red-600 dark:text-red-400" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      )}
+                      {formatPassengerBookingStatus(activeBooking.status, lang)} ·{' '}
+                      {activeBooking.paymentMethod}
                     </span>
                     {activeBooking.status !== 'Pending' && (() => {
                       const ds = normalizeBookingDispatchStatus(activeBooking);
@@ -650,6 +674,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         <>
                           <ReceiptText className="h-3.5 w-3.5" />
                           {lang === 'my' ? 'ပြေစာကြည့်ရန်' : 'View Receipt'}
+                        </>
+                      ) : activeBooking.status === 'Pending' ? (
+                        <>
+                          <Clock className="h-3.5 w-3.5" />
+                          {lang === 'my' ? 'ဘိုကင်အသေးစိတ်' : 'View Request'}
                         </>
                       ) : (
                         <>
@@ -906,7 +935,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       <span
                         className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${STATUS_BADGE[booking.status]}`}
                       >
-                        {booking.status}
+                        {formatPassengerBookingStatus(booking.status, lang)}
                       </span>
                       <span
                         className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
@@ -919,6 +948,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           <>
                             <BadgeCheck className="h-3 w-3" />
                             {lang === 'my' ? 'Paid ပြေစာ' : 'Paid Receipt'}
+                          </>
+                        ) : booking.status === 'Pending' ? (
+                          <>
+                            <Clock className="h-3 w-3" />
+                            {lang === 'my' ? 'အတည်ပြုရန် စောင့်ဆိုင်းဆဲ' : 'Pending Approval'}
                           </>
                         ) : (
                           <>
@@ -950,9 +984,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         ? lang === 'my'
                           ? 'ပြေစာဖွင့်မည်'
                           : 'View Receipt'
-                        : lang === 'my'
-                          ? 'Invoice ဖွင့်မည်'
-                          : 'View Invoice'}
+                        : booking.status === 'Pending'
+                          ? lang === 'my'
+                            ? 'အသေးစိတ်ကြည့်မည်'
+                            : 'View Request'
+                          : lang === 'my'
+                            ? 'Invoice ဖွင့်မည်'
+                            : 'View Invoice'}
                       <ChevronRight className="h-3.5 w-3.5" />
                     </span>
                   </div>

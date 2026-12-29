@@ -47,7 +47,7 @@ function formatPaidTimestamp(iso?: string, lang: Language = 'en'): string {
 export const TicketModal: React.FC<TicketModalProps> = ({
   booking,
   vehicle,
-  mode = 'confirmed',
+  mode = 'detail',
   lang,
   t,
   onClose,
@@ -69,13 +69,13 @@ export const TicketModal: React.FC<TicketModalProps> = ({
 
   const headerTitle = isPending
     ? lang === 'my'
-      ? 'ဘိုကင် တင်သွင်းပြီး — အတည်ပြုရန် စောင့်ဆိုင်းနေသည်'
-      : 'Booking Submitted · Pending Admin Confirmation'
+      ? 'ဘိုကင်တင်သွင်းပြီး (Pending)'
+      : 'Booking Request · Pending'
     : isCancelled
       ? lang === 'my'
         ? 'ဘိုကင် ပယ်ဖျက်ထားသည်'
         : 'Booking Cancelled'
-      : mode === 'confirmed' || mode === 'pending'
+      : mode === 'confirmed'
         ? booking.type === 'charter'
           ? t.ticket.charterConfirmedTitle
           : t.ticket.confirmedTitle
@@ -132,7 +132,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
             <div className="min-w-0">
               <h3
                 id="ticket-modal-title"
-                className="font-display text-base font-extrabold leading-snug truncate"
+                className="font-display text-base font-extrabold leading-snug"
               >
                 {headerTitle}
               </h3>
@@ -292,8 +292,22 @@ export const TicketModal: React.FC<TicketModalProps> = ({
               <dt className="text-slate-500 dark:text-slate-400">
                 {lang === 'my' ? 'ခရီးစဉ် အခြေအနေ' : 'Trip Status'}
               </dt>
-              <dd className="font-bold text-[#1E2538] dark:text-white text-right">
-                {booking.status}
+              <dd className="text-right">
+                {isPending ? (
+                  <span
+                    data-testid="ticket-status-pending"
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-950/70 px-2.5 py-0.5 text-xs font-extrabold text-amber-800 dark:text-amber-300"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    {lang === 'my'
+                      ? 'Admin အတည်ပြုရန် စောင့်ဆိုင်းဆဲ (Pending)'
+                      : 'Pending Admin Approval'}
+                  </span>
+                ) : (
+                  <span className="font-bold text-[#1E2538] dark:text-white">
+                    {booking.status}
+                  </span>
+                )}
               </dd>
             </div>
             {isPaid && booking.paidAt && (
@@ -314,13 +328,13 @@ export const TicketModal: React.FC<TicketModalProps> = ({
               <div className="space-y-1">
                 <p className="font-extrabold text-amber-900 dark:text-[#FFCE00]">
                   {lang === 'my'
-                    ? 'ကြိုတင်ဖုန်းဆက်၍ အတည်ပြုပေးပါ'
-                    : 'Please call ahead to confirm your booking'}
+                    ? 'Admin အတည်ပြုချက် စောင့်ဆိုင်းနေပါသည်'
+                    : 'Waiting for Admin approval'}
                 </p>
                 <p className="text-amber-900/90 dark:text-amber-200">
                   {lang === 'my'
-                    ? `သင့်ဘိုကင်သည် Pending အခြေအနေဖြစ်ပါသည်။ ထိုင်ခုံ/ကား အမြန်ဆုံး အတည်ပြုရန် အောက်ပါဖုန်းနံပါတ်သို့ ကြိုတင်ဆက်သွယ်ပြီး ဘိုကင်ကုဒ် (${booking.referenceCode}) ကို ပြောပြပေးပါ။ Admin မှ အတည်ပြုပြီးပါက Orders ကဏ္ဍတွင် အကြောင်းကြားချက် ရရှိပါမည်။`
-                    : `Your booking is Pending review. To confirm your seat or car faster, please call ahead and share your reference code (${booking.referenceCode}). You will also receive a confirmation notification under Orders once Dispatch Admin approves it.`}
+                    ? `သင့်ဘိုကင်သည် Pending အခြေအနေတွင် ရှိနေပါသေးသည်။ Dispatch Admin မှ လက်ခံအတည်ပြုပြီးမှသာ Orders ကဏ္ဍတွင် အတည်ပြုကြောင်း အကြောင်းကြားချက် ပေါ်လာပါမည်။ အမြန်အတည်ပြုလိုပါက ဘိုကင်ကုဒ် (${booking.referenceCode}) ဖြင့် ကြိုတင်ဖုန်းဆက်နိုင်ပါသည်။`
+                    : `Your booking stays Pending until Dispatch Admin accepts it—no confirmation notification is sent yet. To confirm faster, call ahead with your reference code (${booking.referenceCode}).`}
                 </p>
               </div>
               {(booking.assignedDriverPhone || vehicle?.driverPhone) && (

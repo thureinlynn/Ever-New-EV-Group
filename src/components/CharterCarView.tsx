@@ -957,6 +957,12 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                   </div>
                 )}
 
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 text-center">
+                  {lang === 'my'
+                    ? 'Admin မှ လက်ခံအတည်ပြုပြီးမှသာ ဘိုကင်အတည်ဖြစ်ပါမည် (မတိုင်မီ Pending ဖြစ်နေပါမည်)။'
+                    : 'Your charter stays Pending until Dispatch Admin accepts it.'}
+                </p>
+
                 <button
                   type="submit"
                   disabled={submitting || isOfflineCloudBlock}
@@ -966,8 +972,8 @@ export const CharterCarView: React.FC<CharterCarViewProps> = ({
                   <span>
                     {submitting
                       ? lang === 'my'
-                        ? 'သိမ်းဆည်းနေသည်...'
-                        : 'Booking...'
+                        ? 'တင်သွင်းနေသည်...'
+                        : 'Submitting...'
                       : t.charter.confirmCharterBtn}
                   </span>
                 </button>
