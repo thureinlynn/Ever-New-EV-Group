@@ -30,6 +30,40 @@ export default defineConfig(({command, mode}) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   const publicOrigin = resolvePublicOrigin(env.VITE_APP_URL ?? process.env.VITE_APP_URL);
 
+  const pwaManifest = {
+    id: '/',
+    name: 'Ever New EV Group',
+    short_name: 'Ever New EV',
+    description:
+      'Electric Vehicle (EV) taxi seat booking and whole-car charter across Myanmar.',
+    theme_color: '#FFD302',
+    background_color: '#FFFFFF',
+    display: 'standalone' as const,
+    orientation: 'portrait' as const,
+    start_url: '/',
+    scope: '/',
+    icons: [
+      {
+        src: '/pwa-192x192.png',
+        sizes: '192x192',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: '/pwa-512x512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: '/pwa-maskable-512x512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'maskable',
+      },
+    ],
+  };
+
   return {
     define: {
       __APP_BUILD_ID__: JSON.stringify(appBuildId),
@@ -37,7 +71,57 @@ export default defineConfig(({command, mode}) => {
     plugins: [
       react(),
       tailwindcss(),
+      // In dev/AI Studio preview (where HMR is disabled), neutralize any cached /@vite-plugin-pwa/pwa-entry-point-loaded
+      // HMR calls, clean up stale preview SWs, and serve manifest.webmanifest directly without SendBeforeConnectError.
+      {
+        name: 'evernew-dev-pwa-compat',
+        apply: 'serve',
+        enforce: 'pre',
+        transformIndexHtml(html: string) {
+          if (html.includes('rel="manifest"')) return html;
+          return html.replace(
+            '</head>',
+            '    <link rel="manifest" href="/manifest.webmanifest" />\n  </head>'
+          );
+        },
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const urlPath = (req.url ?? '').split('?')[0];
+            if (urlPath === '/@vite-plugin-pwa/pwa-entry-point-loaded') {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end('export default function registerDevSW() {}\n');
+              return;
+            }
+            if (urlPath === '/manifest.webmanifest') {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+              res.end(JSON.stringify(pwaManifest, null, 2));
+              return;
+            }
+            if (urlPath === '/dev-sw.js' || urlPath === '/sw.js') {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end(
+                `self.addEventListener('install', () => self.skipWaiting());\n` +
+                  `self.addEventListener('activate', (event) => {\n` +
+                  `  event.waitUntil((async () => {\n` +
+                  `    const keys = await caches.keys();\n` +
+                  `    await Promise.all(keys.map((k) => caches.delete(k)));\n` +
+                  `    await self.registration.unregister();\n` +
+                  `  })());\n` +
+                  `});\n`
+              );
+              return;
+            }
+            next();
+          });
+        },
+      },
       VitePWA({
+        disable: command === 'serve',
         registerType: 'autoUpdate',
         injectRegister: null,
         includeAssets: [
@@ -47,39 +131,7 @@ export default defineConfig(({command, mode}) => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
         ],
-        manifest: {
-          id: '/',
-          name: 'Ever New EV Group',
-          short_name: 'Ever New EV',
-          description:
-            'Electric Vehicle (EV) taxi seat booking and whole-car charter across Myanmar.',
-          theme_color: '#FFD302',
-          background_color: '#FFFFFF',
-          display: 'standalone',
-          orientation: 'portrait',
-          start_url: '/',
-          scope: '/',
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
+        manifest: pwaManifest,
         workbox: {
           skipWaiting: true,
           clientsClaim: true,
