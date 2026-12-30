@@ -45,6 +45,9 @@ import { DevicePermissionsPanel } from './DevicePermissionsPanel';
 import { DriverContactButtons } from './DriverContactButtons';
 import { VehicleCardImage } from './VehicleCardImage';
 import { useDevicePermissions } from '../hooks/useDevicePermissions';
+import { useProgressiveList } from '../hooks/useProgressiveList';
+import { PROGRESSIVE_LIST_BATCH } from '../utils/pagination';
+import { ProgressiveLoadFooter } from './ProgressiveLoadFooter';
 import { REAL_BZ3X_PHOTO } from '../utils/vehicleVisuals';
 
 const LiveTrackingMap = lazy(() =>
@@ -157,7 +160,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 }) => {
   const [bookingTab, setBookingTab] = useState<BookingFilterTab>('all');
   const [copiedRefCode, setCopiedRefCode] = useState<string | null>(null);
-  const [showAllNotifs, setShowAllNotifs] = useState(false);
   const [trackingBookingId, setTrackingBookingId] = useState<string | null>(null);
   const [liveTrackedLocation, setLiveTrackedLocation] =
     useState<DriverLiveLocation | null>(null);
@@ -180,9 +182,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     [notifications]
   );
 
-  const visibleNotifications = useMemo(
-    () => (showAllNotifs ? notifications : notifications.slice(0, 4)),
-    [notifications, showAllNotifs]
+  const notifList = useProgressiveList(
+    notifications,
+    'passenger-notifications',
+    PROGRESSIVE_LIST_BATCH
   );
 
   const vehicleMap = useMemo(() => {
@@ -232,6 +235,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     if (bookingTab === 'history') return rideHistoryList;
     return myBookings;
   }, [bookingTab, activeBookingsList, rideHistoryList, myBookings]);
+
+  const bookingsList = useProgressiveList(
+    visibleBookings,
+    bookingTab,
+    PROGRESSIVE_LIST_BATCH
+  );
 
   const trackedBooking = useMemo(
     () =>
@@ -483,8 +492,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               : 'No notifications yet — you will be notified here only after Admin accepts or updates your booking.'}
           </p>
         ) : (
-          <div className="space-y-2">
-            {visibleNotifications.map((notif) => {
+          <div className="space-y-2" data-testid="passenger-notifications-list">
+            {notifList.items.map((notif) => {
               const isCancelled = notif.kind === 'booking_cancelled';
               const isDriverProgress =
                 notif.kind === 'driver_en_route' || notif.kind === 'driver_picked_up';
@@ -566,21 +575,17 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               );
             })}
 
-            {notifications.length > 4 && (
-              <button
-                type="button"
-                onClick={() => setShowAllNotifs((v) => !v)}
-                className="w-full min-h-[34px] rounded-xl bg-[#F5F6FA] dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-xs font-bold text-[#1E2538] dark:text-slate-200 cursor-pointer"
-              >
-                {showAllNotifs
-                  ? lang === 'my'
-                    ? 'အကျဉ်းချုပ်ပြမည်'
-                    : 'Show fewer notifications'
-                  : lang === 'my'
-                    ? `အကြောင်းကြားချက်အားလုံး ကြည့်ရန် (${notifications.length})`
-                    : `Show all notifications (${notifications.length})`}
-              </button>
-            )}
+            <ProgressiveLoadFooter
+              shownCount={notifList.shownCount}
+              totalCount={notifList.totalCount}
+              hasMore={notifList.hasMore}
+              nextBatchCount={notifList.nextBatchCount}
+              batchSize={notifList.batchSize}
+              lang={lang}
+              sentinelRef={notifList.sentinelRef}
+              onLoadMore={notifList.loadMore}
+              testId="passenger-notifications-load"
+            />
           </div>
         )}
       </section>
@@ -990,8 +995,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
-            {visibleBookings.map((booking) => {
+          <div className="space-y-3" data-testid="passenger-bookings-list">
+            {bookingsList.items.map((booking) => {
               const veh = vehicleMap.get(booking.vehicleId);
               const isPaid = booking.paymentStatus === 'paid';
               const seatsLabel =
@@ -1089,6 +1094,17 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </button>
               );
             })}
+            <ProgressiveLoadFooter
+              shownCount={bookingsList.shownCount}
+              totalCount={bookingsList.totalCount}
+              hasMore={bookingsList.hasMore}
+              nextBatchCount={bookingsList.nextBatchCount}
+              batchSize={bookingsList.batchSize}
+              lang={lang}
+              sentinelRef={bookingsList.sentinelRef}
+              onLoadMore={bookingsList.loadMore}
+              testId="passenger-bookings-load"
+            />
           </div>
         )}
       </section>

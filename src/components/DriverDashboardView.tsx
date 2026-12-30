@@ -7,8 +7,6 @@ import {
   CarFront,
   CheckCheck,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   ClipboardList,
   Clock,
   Globe,
@@ -61,7 +59,9 @@ import {
   formatLicenseCountdownBannerText,
   formatTelHref,
 } from '../utils/driverProfile';
-import { paginateItems } from '../utils/pagination';
+import { PROGRESSIVE_LIST_BATCH } from '../utils/pagination';
+import { useProgressiveList } from '../hooks/useProgressiveList';
+import { ProgressiveLoadFooter } from './ProgressiveLoadFooter';
 import {
   dispatchBrowserNotification,
   sendRoleTestNotification,
@@ -84,7 +84,6 @@ const LiveTrackingMap = lazy(() =>
 type DriverTab = 'orders' | 'payments' | 'notifications' | 'profile';
 type OrdersPageTab = 'active' | 'finished';
 type PaymentHistoryFilter = 'all' | 'cash' | 'digital' | 'clearance';
-const DRIVER_FINISHED_PAGE_SIZE = 10;
 
 interface DriverDashboardViewProps {
   currentUser: UserProfile;
@@ -192,7 +191,6 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
 }) => {
   const [tab, setTab] = useState<DriverTab>('orders');
   const [ordersPageTab, setOrdersPageTab] = useState<OrdersPageTab>('active');
-  const [finishedPage, setFinishedPage] = useState(1);
   const [paymentFilter, setPaymentFilter] = useState<PaymentHistoryFilter>('all');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [gpsActive, setGpsActive] = useState(false);
@@ -313,9 +311,10 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
     [assignedBookings]
   );
 
-  const paginatedFinished = useMemo(
-    () => paginateItems(finishedBookings, finishedPage, DRIVER_FINISHED_PAGE_SIZE),
-    [finishedBookings, finishedPage]
+  const finishedList = useProgressiveList(
+    finishedBookings,
+    `${tab}:${ordersPageTab}`,
+    PROGRESSIVE_LIST_BATCH
   );
 
   const activeTripBookings = useMemo(
@@ -384,6 +383,18 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
       (item) => item.kind === 'trip' && item.booking?.paymentMethod !== 'Cash'
     );
   }, [driverTransactions, driverSettlements, paymentFilter]);
+
+  const ledgerList = useProgressiveList(
+    filteredLedgerEntries,
+    `${tab}:${paymentFilter}`,
+    PROGRESSIVE_LIST_BATCH
+  );
+
+  const driverNotifList = useProgressiveList(
+    notifications,
+    tab,
+    PROGRESSIVE_LIST_BATCH
+  );
 
   // Subtle audio chime + PWA/browser Notification when a new dispatch arrives
   useEffect(() => {
@@ -1038,7 +1049,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                   >
                     {(ordersPageTab === 'active'
                       ? unfinishedBookings
-                      : paginatedFinished.items
+                      : finishedList.items
                     ).map((booking) => {
                       const veh = vehicleMap.get(booking.vehicleId);
                       const ds = normalizeBookingDispatchStatus(booking);
@@ -1239,38 +1250,18 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                       );
                     })}
 
-                    {ordersPageTab === 'finished' && paginatedFinished.totalPages > 1 && (
-                      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-4 py-3 flex items-center justify-between gap-3">
-                        <button
-                          type="button"
-                          disabled={!paginatedFinished.hasPrev}
-                          onClick={() => setFinishedPage((p) => Math.max(1, p - 1))}
-                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 px-3 text-xs font-extrabold text-[#1E2538] dark:text-slate-200 cursor-pointer disabled:cursor-not-allowed"
-                        >
-                          <ChevronLeft className="h-4 w-4" />
-                          {lang === 'my' ? 'ရှေ့သို့' : 'Prev'}
-                        </button>
-                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
-                          {paginatedFinished.startIndex}–{paginatedFinished.endIndex} /{' '}
-                          {paginatedFinished.totalItems} ·{' '}
-                          {lang === 'my'
-                            ? `စာမျက်နှာ ${paginatedFinished.page}/${paginatedFinished.totalPages}`
-                            : `Page ${paginatedFinished.page}/${paginatedFinished.totalPages}`}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={!paginatedFinished.hasNext}
-                          onClick={() =>
-                            setFinishedPage((p) =>
-                              Math.min(paginatedFinished.totalPages, p + 1)
-                            )
-                          }
-                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 px-3 text-xs font-extrabold text-[#1E2538] dark:text-slate-200 cursor-pointer disabled:cursor-not-allowed"
-                        >
-                          {lang === 'my' ? 'နောက်သို့' : 'Next'}
-                          <ChevronRight className="h-4 w-4" />
-                        </button>
-                      </div>
+                    {ordersPageTab === 'finished' && (
+                      <ProgressiveLoadFooter
+                        shownCount={finishedList.shownCount}
+                        totalCount={finishedList.totalCount}
+                        hasMore={finishedList.hasMore}
+                        nextBatchCount={finishedList.nextBatchCount}
+                        batchSize={finishedList.batchSize}
+                        lang={lang}
+                        sentinelRef={finishedList.sentinelRef}
+                        onLoadMore={finishedList.loadMore}
+                        testId="driver-finished-load"
+                      />
                     )}
                   </div>
                 )}
@@ -1419,7 +1410,7 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                 </div>
               ) : (
                 <div className="space-y-2.5" data-testid="driver-transactions-list">
-                  {filteredLedgerEntries.map((entry) => {
+                  {ledgerList.items.map((entry) => {
                     if (entry.kind === 'clearance' && entry.settlement) {
                       const s = entry.settlement;
                       return (
@@ -1515,6 +1506,17 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                       </article>
                     );
                   })}
+                  <ProgressiveLoadFooter
+                    shownCount={ledgerList.shownCount}
+                    totalCount={ledgerList.totalCount}
+                    hasMore={ledgerList.hasMore}
+                    nextBatchCount={ledgerList.nextBatchCount}
+                    batchSize={ledgerList.batchSize}
+                    lang={lang}
+                    sentinelRef={ledgerList.sentinelRef}
+                    onLoadMore={ledgerList.loadMore}
+                    testId="driver-transactions-load"
+                  />
                 </div>
               )}
             </section>
@@ -1601,8 +1603,8 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                   : 'No dispatch notifications yet.'}
               </p>
             ) : (
-              <div className="space-y-2">
-                {notifications.map((notif) => (
+              <div className="space-y-2" data-testid="driver-notifications-list">
+                {driverNotifList.items.map((notif) => (
                   <button
                     key={notif.id}
                     type="button"
@@ -1634,6 +1636,17 @@ export const DriverDashboardView: React.FC<DriverDashboardViewProps> = ({
                     </p>
                   </button>
                 ))}
+                <ProgressiveLoadFooter
+                  shownCount={driverNotifList.shownCount}
+                  totalCount={driverNotifList.totalCount}
+                  hasMore={driverNotifList.hasMore}
+                  nextBatchCount={driverNotifList.nextBatchCount}
+                  batchSize={driverNotifList.batchSize}
+                  lang={lang}
+                  sentinelRef={driverNotifList.sentinelRef}
+                  onLoadMore={driverNotifList.loadMore}
+                  testId="driver-notifications-load"
+                />
               </div>
             )}
           </section>

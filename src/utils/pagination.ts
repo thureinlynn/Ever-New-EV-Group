@@ -48,3 +48,59 @@ export function paginateItems<T>(
     hasNext: page < totalPages,
   };
 }
+
+export const PROGRESSIVE_LIST_BATCH = 5;
+
+export interface ProgressiveWindowResult<T> {
+  items: T[];
+  shownCount: number;
+  totalCount: number;
+  hasMore: boolean;
+  remainingCount: number;
+  nextBatchCount: number;
+}
+
+export function getNextVisibleCount(
+  currentCount: number,
+  totalCount: number,
+  batchSize = PROGRESSIVE_LIST_BATCH
+): number {
+  const safeBatch = Math.max(1, Number.isFinite(batchSize) ? Math.floor(batchSize) : PROGRESSIVE_LIST_BATCH);
+  const safeTotal = Math.max(0, Number.isFinite(totalCount) ? Math.floor(totalCount) : 0);
+  if (safeTotal === 0) return 0;
+  const safeCurrent = Number.isFinite(currentCount) ? Math.max(0, Math.floor(currentCount)) : 0;
+  return Math.min(safeTotal, safeCurrent + safeBatch);
+}
+
+export function getVisibleWindow<T>(
+  items: readonly T[],
+  visibleCount: number,
+  batchSize = PROGRESSIVE_LIST_BATCH
+): ProgressiveWindowResult<T> {
+  const safeBatch = Math.max(1, Number.isFinite(batchSize) ? Math.floor(batchSize) : PROGRESSIVE_LIST_BATCH);
+  const totalCount = items.length;
+  if (totalCount === 0) {
+    return {
+      items: [],
+      shownCount: 0,
+      totalCount: 0,
+      hasMore: false,
+      remainingCount: 0,
+      nextBatchCount: 0,
+    };
+  }
+  const normalizedCount = Number.isFinite(visibleCount)
+    ? Math.max(safeBatch, Math.floor(visibleCount))
+    : safeBatch;
+  const clampedCount = Math.min(totalCount, normalizedCount);
+  const remainingCount = Math.max(0, totalCount - clampedCount);
+  return {
+    items: items.slice(0, clampedCount),
+    shownCount: clampedCount,
+    totalCount,
+    hasMore: remainingCount > 0,
+    remainingCount,
+    nextBatchCount: Math.min(safeBatch, remainingCount),
+  };
+}
+

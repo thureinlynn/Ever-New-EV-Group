@@ -65,3 +65,62 @@ test('clampPage and paginateItems clamp out-of-range page numbers safely', () =>
   assert.equal(empty.endIndex, 0);
   assert.equal(empty.items.length, 0);
 });
+
+import {
+  PROGRESSIVE_LIST_BATCH,
+  getNextVisibleCount,
+  getVisibleWindow,
+} from './pagination';
+
+test('progressive list defaults to 5 items per batch and reveals +5 at a time', () => {
+  assert.equal(PROGRESSIVE_LIST_BATCH, 5);
+  const items = Array.from({ length: 12 }, (_, i) => ({ id: i + 1 }));
+
+  const first = getVisibleWindow(items, 5);
+  assert.equal(first.shownCount, 5);
+  assert.equal(first.totalCount, 12);
+  assert.equal(first.hasMore, true);
+  assert.equal(first.remainingCount, 7);
+  assert.equal(first.nextBatchCount, 5);
+  assert.deepEqual(
+    first.items.map((x) => x.id),
+    [1, 2, 3, 4, 5]
+  );
+
+  const count2 = getNextVisibleCount(first.shownCount, items.length);
+  assert.equal(count2, 10);
+  const second = getVisibleWindow(items, count2);
+  assert.equal(second.shownCount, 10);
+  assert.equal(second.hasMore, true);
+  assert.equal(second.remainingCount, 2);
+  assert.equal(second.nextBatchCount, 2);
+
+  const count3 = getNextVisibleCount(second.shownCount, items.length);
+  assert.equal(count3, 12);
+  const third = getVisibleWindow(items, count3);
+  assert.equal(third.shownCount, 12);
+  assert.equal(third.hasMore, false);
+  assert.equal(third.remainingCount, 0);
+  assert.equal(third.nextBatchCount, 0);
+
+  // Calling getNextVisibleCount past total stays clamped at total
+  assert.equal(getNextVisibleCount(third.shownCount, items.length), 12);
+});
+
+test('getVisibleWindow and getNextVisibleCount handle empty and invalid counts safely', () => {
+  const empty = getVisibleWindow([], 5);
+  assert.equal(empty.shownCount, 0);
+  assert.equal(empty.totalCount, 0);
+  assert.equal(empty.hasMore, false);
+  assert.equal(empty.remainingCount, 0);
+  assert.equal(empty.nextBatchCount, 0);
+
+  assert.equal(getNextVisibleCount(5, 0), 0);
+  assert.equal(getNextVisibleCount(-4, 8, 0), 1);
+
+  const short = getVisibleWindow(['a', 'b', 'c'], Number.NaN);
+  assert.equal(short.shownCount, 3);
+  assert.equal(short.hasMore, false);
+  assert.equal(short.remainingCount, 0);
+});
+
