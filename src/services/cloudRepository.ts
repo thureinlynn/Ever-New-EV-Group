@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromCache,
   getDocs,
   limit,
   onSnapshot,
@@ -64,6 +65,7 @@ import {
 
 import { DEFAULT_USER_AVATAR_URL, PRIMARY_OWNER_EMAIL } from '../constants/brand';
 import { chunkItems, prepareCleanCloudSeed } from '../utils/resetPlanner';
+import { isFirestoreOfflineOrUnavailableError } from '../utils/firebaseHelpers';
 
 export { DEFAULT_USER_AVATAR_URL, PRIMARY_OWNER_EMAIL };
 
@@ -440,7 +442,9 @@ export const cloudRepository = {
         onVehicles(snap.docs.map((d) => carFromCloud(d.id, d.data())));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, COLLECTIONS.cars);
+        if (!isFirestoreOfflineOrUnavailableError(err)) {
+          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.cars);
+        }
         if (isPermissionDenied(err)) {
           onError?.(
             new Error(
@@ -460,7 +464,9 @@ export const cloudRepository = {
         onTrips(snap.docs.map((d) => tripFromCloud(d.id, d.data())));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, COLLECTIONS.trips);
+        if (!isFirestoreOfflineOrUnavailableError(err)) {
+          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.trips);
+        }
         if (isPermissionDenied(err)) {
           onError?.(
             new Error(
@@ -500,7 +506,7 @@ export const cloudRepository = {
         );
       },
       (err) => {
-        if (!isPermissionDenied(err)) {
+        if (!isPermissionDenied(err) && !isFirestoreOfflineOrUnavailableError(err)) {
           handleFirestoreError(err, OperationType.LIST, COLLECTIONS.bookings);
         }
         onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -527,7 +533,9 @@ export const cloudRepository = {
         );
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, COLLECTIONS.bookings);
+        if (!isFirestoreOfflineOrUnavailableError(err)) {
+          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.bookings);
+        }
         if (isPermissionDenied(err)) {
           onError?.(
             new Error(
@@ -552,7 +560,7 @@ export const cloudRepository = {
         onUpdate(snap.docs.map((d) => d.data() as AdminAccount));
       },
       (err) => {
-        if (!isPermissionDenied(err)) {
+        if (!isPermissionDenied(err) && !isFirestoreOfflineOrUnavailableError(err)) {
           handleFirestoreError(err, OperationType.LIST, COLLECTIONS.admins);
         }
         onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -571,7 +579,7 @@ export const cloudRepository = {
         onUpdate(snap.docs.map((d) => ({ ...(d.data() as DriverProfile), id: d.id })));
       },
       (err) => {
-        if (!isPermissionDenied(err)) {
+        if (!isPermissionDenied(err) && !isFirestoreOfflineOrUnavailableError(err)) {
           handleFirestoreError(err, OperationType.LIST, COLLECTIONS.drivers);
         }
         onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -629,7 +637,7 @@ export const cloudRepository = {
         emit();
       },
       (err) => {
-        if (!isPermissionDenied(err)) {
+        if (!isPermissionDenied(err) && !isFirestoreOfflineOrUnavailableError(err)) {
           handleFirestoreError(err, OperationType.LIST, COLLECTIONS.bookings);
         }
         onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -685,7 +693,9 @@ export const cloudRepository = {
         );
         return;
       }
-      handleFirestoreError(err, OperationType.LIST, COLLECTIONS.notifications);
+      if (!isFirestoreOfflineOrUnavailableError(err)) {
+        handleFirestoreError(err, OperationType.LIST, COLLECTIONS.notifications);
+      }
       onError?.(err instanceof Error ? err : new Error(String(err)));
     };
 
@@ -754,7 +764,9 @@ export const cloudRepository = {
           );
           return;
         }
-        handleFirestoreError(err, OperationType.LIST, COLLECTIONS.notifications);
+        if (!isFirestoreOfflineOrUnavailableError(err)) {
+          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.notifications);
+        }
         onError?.(err instanceof Error ? err : new Error(String(err)));
       }
     );
@@ -787,7 +799,9 @@ export const cloudRepository = {
           );
           return;
         }
-        handleFirestoreError(err, OperationType.LIST, COLLECTIONS.notifications);
+        if (!isFirestoreOfflineOrUnavailableError(err)) {
+          handleFirestoreError(err, OperationType.LIST, COLLECTIONS.notifications);
+        }
         onError?.(err instanceof Error ? err : new Error(String(err)));
       }
     );
@@ -1447,18 +1461,30 @@ export const cloudRepository = {
         console.info('[Ever New EV] Profile sync skipped (deploy firestore.rules).');
         return;
       }
+      if (isFirestoreOfflineOrUnavailableError(error)) {
+        return;
+      }
       handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.users}/${profile.uid}`);
     }
   },
 
   async getUserProfile(uid: string): Promise<UserProfile | null> {
     if (!firestoreDb) return null;
+    const ref = doc(firestoreDb, COLLECTIONS.users, uid);
     try {
-      const snap = await getDoc(doc(firestoreDb, COLLECTIONS.users, uid));
+      const snap = await getDoc(ref);
       if (!snap.exists()) return null;
       return snap.data() as UserProfile;
     } catch (error) {
       if (isPermissionDenied(error)) return null;
+      if (isFirestoreOfflineOrUnavailableError(error)) {
+        try {
+          const cached = await getDocFromCache(ref);
+          return cached.exists() ? (cached.data() as UserProfile) : null;
+        } catch {
+          return null;
+        }
+      }
       handleFirestoreError(error, OperationType.GET, `${COLLECTIONS.users}/${uid}`);
       return null;
     }
@@ -1474,7 +1500,7 @@ export const cloudRepository = {
         return adminSnap.data().role === 'owner' ? 'owner' : 'admin';
       }
     } catch (err) {
-      if (!isPermissionDenied(err)) {
+      if (!isPermissionDenied(err) && !isFirestoreOfflineOrUnavailableError(err)) {
         throw err;
       }
     }
@@ -1484,7 +1510,7 @@ export const cloudRepository = {
         return 'driver';
       }
     } catch (err) {
-      if (!isPermissionDenied(err)) {
+      if (!isPermissionDenied(err) && !isFirestoreOfflineOrUnavailableError(err)) {
         throw err;
       }
     }
@@ -1735,7 +1761,7 @@ export const cloudRepository = {
         onUpdate(list);
       },
       (err) => {
-        if (!isPermissionDenied(err)) {
+        if (!isPermissionDenied(err) && !isFirestoreOfflineOrUnavailableError(err)) {
           handleFirestoreError(err, OperationType.LIST, COLLECTIONS.driverSettlements);
         }
         onError?.(err instanceof Error ? err : new Error(String(err)));

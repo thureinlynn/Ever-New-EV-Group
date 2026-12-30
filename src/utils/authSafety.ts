@@ -103,6 +103,8 @@ export function mapFirebaseAuthError(err: unknown, lang: 'en' | 'my' = 'en'): st
     code === 'deadline-exceeded' ||
     lower.includes('db_timeout') ||
     lower.includes('timed out') ||
+    lower.includes('client is offline') ||
+    lower.includes('unavailable') ||
     lower.includes('network')
   ) {
     return lang === 'my'
